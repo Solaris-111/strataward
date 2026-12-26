@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>优胜美地山谷站点连线 — 示意，非精确坐标</name>
+    <description>公共地点名称参考 NPS Yosemite 地图。站点坐标为人工近似值，连线为合成测试几何，不代表道路、步道、实测轨迹或通行建议，不用于导航。</description>
+    <ExtendedData>
+      <Data name="data_kind"><value>schematic_route</value></Data>
+      <Data name="coordinate_quality"><value>approximate</value></Data>
+      <Data name="source_role"><value>place_name_reference_only</value></Data>
+      <Data name="source_url"><value>https://www.nps.gov/yose/planyourvisit/maps.htm</value></Data>
+      <Data name="not_for_navigation"><value>true</value></Data>
+    </ExtendedData>
+
+    <Style id="demo-line">
+      <LineStyle>
+        <color>ff00a5ff</color>
+        <width>4</width>
+      </LineStyle>
+    </Style>
+
+    <Placemark>
+      <name>示意连线：Tunnel View → Bridalveil Fall → El Capitan Meadow</name>
+      <description>示意，非精确坐标；仅测试 LineString 导入，不沿实际道路线形。</description>
+      <styleUrl>#demo-line</styleUrl>
+      <LineString>
+        <tessellate>1</tessellate>
+        <altitudeMode>clampToGround</altitudeMode>
+        <coordinates>
+          -119.6770,37.7156,0
+          -119.6630,37.7160,0
+          -119.6500,37.7168,0
+          -119.6410,37.7200,0
+          -119.6320,37.7240,0
+        </coordinates>
+      </LineString>
+    </Placemark>
+
+    <Placemark>
+      <name>S01 — Tunnel View</name>
+      <description>真实地点；示意，非精确坐标。</description>
+      <Point><coordinates>-119.6770,37.7156,0</coordinates></Point>
+    </Placemark>
+
+    <Placemark>
+      <name>S02 — Bridalveil Fall Trailhead</name>
+      <description>真实地点；点位表示步道入口附近，不是瀑布位置。示意，非精确坐标。</description>
+      <Point><coordinates>-119.6500,37.7168,0</coordinates></Point>
+    </Placemark>
+
+    <Placemark>
+      <name>S03 — El Capitan Meadow</name>
+      <description>真实地点；点位不代表入口或停车位。示意，非精确坐标。</description>
+      <Point><coordinates>-119.6320,37.7240,0</coordinates></Point>
+    </Placemark>
+  </Document>
+</kml>

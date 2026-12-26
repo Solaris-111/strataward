@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StrataWard 野外地质工作台</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.css">
+  <style>
+    :root { color-scheme: light; font-family: system-ui, "Microsoft YaHei", sans-serif; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #edf3f0; color: #18352e; line-height: 1.55; }
+    main { max-width: 990px; margin: auto; padding: 20px 16px 60px; }
+    header { margin-bottom: 18px; }
+    h1 { font-size: clamp(1.45rem, 4vw, 2.3rem); margin: 0 0 8px; }
+    h2 { font-size: 1.15rem; margin: 0 0 10px; }
+    section { background: white; border: 1px solid #ccdcd5; border-radius: 12px; padding: 16px; margin: 14px 0; }
+    .badge { display: inline-block; background: #fff0c1; color: #674400; padding: 2px 10px; border-radius: 999px; font-weight: 700; }
+    .row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .row > * { min-width: 0; max-width: 100%; }
+    .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
+    label { display: grid; gap: 4px; }
+    input:not([type=file]), textarea { width: 100%; padding: 8px; border: 1px solid #7c9b8d; border-radius: 6px; font: inherit; }
+    textarea { resize: vertical; }
+    button, a.button { background: #155c47; color: white; border: 0; border-radius: 6px; padding: 7px 12px; font: inherit; cursor: pointer; text-decoration: none; }
+    button.secondary, a.secondary { background: #e5f1eb; color: #124634; }
+    button:disabled { opacity: .55; cursor: wait; }
+    .status { min-height: 1.55em; color: #365f52; overflow-wrap: anywhere; }
+    .error { color: #952323; }
+    ul, ol { padding-left: 26px; overflow-wrap: anywhere; }
+    li + li { margin-top: 4px; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; background: #f1f6f3; border-radius: 6px; max-height: 430px; overflow: auto; }
+    .hint { color: #466259; font-size: .92rem; }
+    p { margin: 8px 0; }
+
+    #map {
+      width: 100%;
+      height: clamp(280px, 52vh, 520px);
+      margin-top: 10px;
+      overflow: hidden;
+      border: 1px solid #ccdcd5;
+      border-radius: 8px;
+      background: #e5eee9;
+    }
+    .map-tools { justify-content: space-between; }
+    .map-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 0; margin: 0; list-style: none; }
+    .map-legend li { display: flex; align-items: center; gap: 5px; margin: 0; }
+    .swatch { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+    .swatch.route { width: 18px; height: 4px; border-radius: 3px; background: #2563eb; }
+    .swatch.station { background: #047857; }
+    .swatch.photo { background: #7e22ce; }
+    .swatch.hazard { background: #b91c1c; }
+    #map .maplibregl-ctrl button { padding: 0; border-radius: 0; background-color: transparent; }
+    #map .maplibregl-popup-close-button {
+      padding: 0 6px;
+      background: transparent;
+      color: #18352e;
+      font: 20px/1.1 system-ui, sans-serif;
+    }
+    .map-popup {
+      max-height: min(230px, 30vh);
+      overflow: auto;
+      overflow-wrap: anywhere;
+      padding-right: 10px;
+      font: .85rem/1.45 system-ui, "Microsoft YaHei", sans-serif;
+    }
+    .map-popup article + article { border-top: 1px solid #ccdcd5; margin-top: 8px; padding-top: 8px; }
+    .map-popup p { margin: 4px 0; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>StrataWard 野外地质工作台</h1>
+    <span class="badge">示例数据非真实实测</span>
+    <p>照片 → 路线 → 野簿 → 资料问答 → 危险标记。没有素材可直接使用页面中的示例。</p>
+    <p id="startup" class="status" role="status"></p>
+  </header>
+
+  <section aria-labelledby="mapTitle">
+    <h2 id="mapTitle">工作区地图</h2>
+    <p class="hint">底图需联网。点击路线或点位查看详情；同处的标记会显示在同一弹窗中。缺少 GPS 的照片不在地图上显示。</p>
+    <div class="row map-tools">
+      <ul class="map-legend" aria-label="地图图例">
+        <li><span class="swatch route" aria-hidden="true"></span>路线</li>
+        <li><span class="swatch station" aria-hidden="true"></span>站点</li>
+        <li><span class="swatch photo" aria-hidden="true"></span>照片点位</li>
+        <li><span class="swatch hazard" aria-hidden="true"></span>危险标记</li>
+      </ul>
+      <button id="refreshMap" type="button" class="secondary" disabled>刷新地图并定位</button>
+    </div>
+    <div id="map" role="region" aria-label="路线、站点、照片和危险标记地图"></div>
+    <p id="mapStatus" class="status" role="status">正在加载地图…</p>
+    <p id="tileStatus" class="hint" role="status" hidden></p>
+  </section>
+
+  <section>
+    <h2>1. 照片上传与 EXIF GPS</h2>
+    <form id="photoForm" class="row">
+      <input id="photoFiles" type="file" accept=".jpg,.jpeg,.png,.webp,.tif,.tiff" aria-label="选择照片，可多选" multiple required>
+      <button type="submit">上传照片</button>
+      <button type="button" id="samplePhoto" class="secondary">上传示例照片</button>
+      <a class="button secondary" href="/samples/sample.jpg" download="sample.jpg">下载示例 JPEG</a>
+    </form>
+    <p id="photoStatus" class="status" role="status"></p>
+    <ul id="photoList"></ul>
+  </section>
+
+  <section>
+    <h2>2. 奥维路线导入</h2>
+    <form id="routeForm" class="row">
+      <input id="routeFile" type="file" accept=".kml,.kmz" aria-label="选择 KML 或 KMZ 文件" required>
+      <button type="submit">导入路线</button>
+      <button type="button" id="sampleRoute" class="secondary">导入示例 KML</button>
+      <a class="button secondary" href="/samples/sample.kml" download="sample.kml">下载示例 KML</a>
+    </form>
+    <p id="routeStatus" class="status" role="status"></p>
+    <ul id="routeList"></ul>
+  </section>
+
+  <section>
+    <h2>3. 生成野簿</h2>
+    <button id="makeNotebook" type="button">生成野簿</button>
+    <p id="notebookStatus" class="status" role="status"></p>
+    <pre id="notebook">尚未生成野簿。</pre>
+  </section>
+
+  <section>
+    <h2>4. 资料入库与带引用问答</h2>
+    <p class="hint">已内置示例资料，也可以上传 UTF-8 文本。回答直接摘录命中的资料，不调用外部模型。</p>
+    <form id="docForm" class="row">
+      <input id="docFile" type="file" accept=".txt,.md" aria-label="选择资料文件" required>
+      <button type="submit">资料入库</button>
+    </form>
+    <p id="docStatus" class="status" role="status"></p>
+    <ul id="docList"></ul>
+    <form id="askForm">
+      <label>问题
+        <input id="question" maxlength="300" required value="照片缺少 EXIF GPS 时怎么记录？">
+      </label>
+      <p><button type="submit">检索并回答</button></p>
+    </form>
+    <p id="askStatus" class="status" role="status"></p>
+    <pre id="answer" hidden></pre>
+    <ol id="citations" aria-label="资料引用"></ol>
+  </section>
+
+  <section>
+    <h2>5. 危险标记与共享查看</h2>
+    <p class="hint">在同一服务的两个标签页打开此页面。列表每 5 秒刷新一次，也可以手动刷新。示例标记不可用于现场导航或风险判断。</p>
+    <form id="hazardForm">
+      <div class="fields">
+        <label>标记名称
+          <input id="hazardTitle" maxlength="80" required placeholder="例如：示例落石点">
+        </label>
+        <label>纬度
+          <input id="lat" type="number" step="any" min="-90" max="90" required>
+        </label>
+        <label>经度
+          <input id="lon" type="number" step="any" min="-180" max="180" required>
+        </label>
+      </div>
+      <label>备注
+        <textarea id="hazardNote" maxlength="500" rows="2"></textarea>
+      </label>
+      <p class="row">
+        <button type="submit">上传并共享</button>
+        <button type="button" id="fillHazard" class="secondary">填入示例标记</button>
+        <button type="button" id="refreshHazards" class="secondary">刷新列表</button>
+      </p>
+    </form>
+    <p id="hazardStatus" class="status" role="status"></p>
+    <p id="refreshStatus" class="status" role="status"></p>
+    <ul id="hazardList"></ul>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.js"></script>
+<script>
+"use strict";
+
+const $ = id => document.getElementById(id);
+
+async function api(path, options) {
+  const response = await fetch(path, { cache: "no-store", ...options });
+  let body;
+  try {
+    body = await response.json();
+  } catch {
+    throw new Error(`服务未返回 JSON（HTTP ${response.status}）`);
+  }
+  if (!response.ok) {
+    const detail = body.detail;
+    const message = Array.isArray(detail)
+      ? detail.map(item => `${item.loc.at(-1)}：${item.msg}`).join("；")
+      : detail;
+    throw new Error(message || `请求失败（HTTP ${response.status}）`);
+  }
+  return body;
+}
+
+function upload(path, file, name = file.name) {
+  const form = new FormData();
+  form.append("file", file, name);
+  return api(path, { method: "POST", body: form });
+}
+
+function sendJSON(path, data) {
+  return api(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+}
+
+async function uploadSample(url, path, name) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`无法加载示例文件（HTTP ${response.status}）`);
+  return upload(path, await response.blob(), name);
+}
+
+function status(id, message, error = false) {
+  const element = $(id);
+  element.textContent = message;
+  element.classList.toggle("error", error);
+}
+
+function item(list, text) {
+  const li = document.createElement("li");
+  li.textContent = text;
+  list.append(li);
+  return li;
+}
+
+function renderList(id, rows, empty, render) {
+  const list = $(id);
+  list.replaceChildren();
+  if (!rows.length) item(list, empty);
+  for (const row of rows) render(list, row);
+}
+
+function position(coords) {
+  return `纬度 ${coords.lat.toFixed(7)}，经度 ${coords.lon.toFixed(7)}`;
+}
+
+const MAP_SOURCE = "workspace";
+const MAP_LAYERS = ["workspace-route", "workspace-hazard", "workspace-photo", "workspace-station"];
+const MAP_TYPES = { route: "路线", station: "站点", photo: "照片点位", hazard: "危险标记" };
+const MERCATOR_MAX_LAT = 85.05112878;
+let map;
+let mapReady = false;
+let mapPopup;
+let mapRequest = 0;
+
+function popupText(parent, tag, value, className) {
+  const node = document.createElement(tag);
+  node.textContent = value;
+  if (className) node.className = className;
+  parent.append(node);
+}
+
+function showMapPopup(event) {
+  const { x, y } = event.point;
+  const features = map.queryRenderedFeatures(
+    [[x - 4, y - 4], [x + 4, y + 4]],
+    { layers: MAP_LAYERS }
+  );
+  if (!features.length) {
+    mapPopup?.remove();
+    return;
+  }
+
+  const content = document.createElement("div");
+  content.className = "map-popup";
+  const seen = new Set();
+  let anchor = event.lngLat;
+  let hasPointAnchor = false;
+  for (const feature of features) {
+    const props = feature.properties;
+    if (seen.has(props.feature_id)) continue;
+    seen.add(props.feature_id);
+
+    const article = document.createElement("article");
+    content.append(article);
+    popupText(article, "strong", `${MAP_TYPES[props.type]}：${props.name}`);
+    popupText(article, "p", props.label || "示例数据非真实实测", "badge");
+    if (feature.geometry.type === "Point") {
+      const [lon, lat] = feature.geometry.coordinates;
+      popupText(article, "p", position({ lon, lat }));
+      if (!hasPointAnchor) {
+        // 弹窗应出现在用户点击的地图世界副本上。
+        anchor = [lon + 360 * Math.round((event.lngLat.lng - lon) / 360), lat];
+        hasPointAnchor = true;
+      }
+    }
+    if (props.source) popupText(article, "p", `来源：${props.source}`);
+    if (Number.isFinite(props.point_count)) popupText(article, "p", `轨迹点数：${props.point_count}`);
+    if (Number.isFinite(props.altitude)) popupText(article, "p", `KML 高程值：${props.altitude}`);
+    if (props.width && props.height) popupText(article, "p", `照片尺寸：${props.width} × ${props.height}`);
+    if (props.created_at) {
+      popupText(article, "p", `记录时间：${new Date(props.created_at).toLocaleString("zh-CN")}`);
+    }
+    if (props.note) popupText(article, "p", `备注：${props.note}`);
+  }
+
+  mapPopup?.remove();
+  mapPopup = new maplibregl.Popup({ maxWidth: "260px", offset: 12, closeOnClick: false })
+    .setLngLat(anchor)
+    .setDOMContent(content)
+    .addTo(map);
+}
+
+function fitMap(features) {
+  const bounds = new maplibregl.LngLatBounds();
+  for (const { geometry } of features) {
+    const coordinates = geometry.type === "Point" ? [geometry.coordinates] : geometry.coordinates;
+    for (const [lon, lat] of coordinates) {
+      bounds.extend([lon, Math.max(-MERCATOR_MAX_LAT, Math.min(MERCATOR_MAX_LAT, lat))]);
+    }
+  }
+  if (!bounds.isEmpty()) {
+    map.fitBounds(bounds, { padding: 36, maxZoom: 16, duration: 0 });
+  }
+}
+
+async function refreshMap({ fit = false } = {}) {
+  // 若地图尚未就绪，初始化完成后会重新读取最新工作区。
+  if (!mapReady) return;
+  const request = ++mapRequest;
+  status("mapStatus", "正在同步地图数据…");
+  try {
+    const data = await api("/api/map-data");
+    if (request !== mapRequest) return;
+
+    mapPopup?.remove();
+    map.getSource(MAP_SOURCE).setData(data);
+
+    const counts = { route: 0, station: 0, photo: 0, hazard: 0 };
+    for (const feature of data.features) counts[feature.properties.type]++;
+    if (!data.features.length) {
+      status("mapStatus", "暂无可绘制数据。可导入示例 KML、上传带 GPS 的照片，或添加危险标记。");
+      return;
+    }
+
+    if (fit) fitMap(data.features);
+    status("mapStatus",
+      `${counts.route} 条路线 · ${counts.station} 个站点 · ` +
+      `${counts.photo} 个照片点位 · ${counts.hazard} 个危险标记`);
+  } catch (error) {
+    if (request === mapRequest) status("mapStatus", `地图数据刷新失败：${error.message}`, true);
+  }
+}
+
+function circleLayer(id, type, color, radius) {
+  return {
+    id,
+    type: "circle",
+    source: MAP_SOURCE,
+    filter: ["==", ["get", "type"], type],
+    paint: {
+      "circle-color": color,
+      "circle-radius": radius,
+      "circle-stroke-color": "#ffffff",
+      "circle-stroke-width": 1.25,
+    },
+  };
+}
+
+function initializeMap() {
+  if (!window.maplibregl) {
+    status("mapStatus", "MapLibre 加载失败，请检查网络后重新打开页面。下方功能仍可使用。", true);
+    return;
+  }
+
+  try {
+    map = new maplibregl.Map({
+      container: "map",
+      center: [105, 35],
+      zoom: 3,
+      maxZoom: 19,
+      attributionControl: false,
+      style: {
+        version: 8,
+        sources: {
+          [MAP_SOURCE]: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+        },
+        layers: [
+          { id: "map-background", type: "background", paint: { "background-color": "#e5eee9" } },
+          {
+            id: "workspace-route",
+            type: "line",
+            source: MAP_SOURCE,
+            filter: ["==", ["get", "type"], "route"],
+            layout: { "line-cap": "round", "line-join": "round" },
+            paint: { "line-color": "#2563eb", "line-width": 4, "line-opacity": 0.9 },
+          },
+          // 从大到小叠放，让重合的危险标记、照片和站点仍能区分。
+          circleLayer("workspace-hazard", "hazard", "#b91c1c", 13),
+          circleLayer("workspace-photo", "photo", "#7e22ce", 9),
+          circleLayer("workspace-station", "station", "#047857", 5),
+        ],
+      },
+    });
+
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+    map.addControl(new maplibregl.AttributionControl({ compact: false }), "bottom-right");
+    map.on("error", event => {
+      if (event.sourceId === "osm") {
+        $("tileStatus").hidden = false;
+        status("tileStatus", "OpenStreetMap 部分底图瓦片加载失败；工作区图层不受影响。", true);
+      } else {
+        status("mapStatus", `地图加载错误：${event.error?.message || "未知错误"}`, true);
+      }
+    });
+
+    map.once("load", () => {
+      // 独立加载底图，不让瓦片网络请求阻塞本地工作区图层。
+      map.addSource("osm", {
+        type: "raster",
+        tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+        tileSize: 256,
+        minzoom: 0,
+        maxzoom: 19,
+        attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
+      });
+      map.addLayer({ id: "osm-base", type: "raster", source: "osm" }, "workspace-route");
+      map.on("click", showMapPopup);
+      mapReady = true;
+      $("refreshMap").disabled = false;
+      void refreshMap({ fit: true });
+    });
+  } catch (error) {
+    status("mapStatus", `地图初始化失败：${error.message}。下方功能仍可使用。`, true);
+  }
+}
+
+async function loadWorkspace() {
+  const state = await api("/api/state");
+  renderList("photoList", state.photos, "尚无照片。", (list, photo) => {
+    item(list, `${photo.name}（${photo.width}×${photo.height}）：${photo.gps_status}` +
+      (photo.gps ? `｜${position(photo.gps)}` : ""));
+  });
+  renderList("routeList", state.routes, "尚无路线。", (list, route) => {
+    const warning = route.invalid_coordinate_count
+      ? `｜跳过 ${route.invalid_coordinate_count} 个无效坐标` : "";
+    const li = item(list,
+      `${route.name}：${route.tracks.length} 条轨迹 / ${route.track_point_count} 个轨迹点 / ` +
+      `${route.stations.length} 个站点${warning}`);
+    if (route.tracks.length || route.stations.length) {
+      const children = document.createElement("ul");
+      li.append(children);
+      for (const track of route.tracks) {
+        item(children, `轨迹：${track.name}（${track.point_count} 点）`);
+      }
+      for (const station of route.stations) {
+        const alt = station.alt === null ? "" : `，KML 高程值 ${station.alt}`;
+        item(children, `站点：${station.name}｜${position(station)}${alt}`);
+      }
+    }
+  });
+  $("notebook").textContent = state.notebook || "尚未生成野簿。";
+}
+
+async function loadDocs() {
+  const { documents } = await api("/api/documents");
+  renderList("docList", documents, "尚无资料。", (list, doc) => {
+    item(list, `${doc.title}（${doc.chunk_count} 个片段）`);
+  });
+}
+
+let hazardRequest = 0;
+async function loadHazards() {
+  const request = ++hazardRequest;
+  try {
+    const { hazards } = await api("/api/hazards");
+    if (request !== hazardRequest) return;
+    renderList("hazardList", hazards, "暂无共享标记。", (list, hazard) => {
+      const time = new Date(hazard.created_at).toLocaleString("zh-CN");
+      item(list, `${hazard.title}｜${position(hazard)}｜${time}` +
+        (hazard.note ? `｜${hazard.note}` : ""));
+    });
+    status("refreshStatus", `已同步 · ${new Date().toLocaleTimeString("zh-CN")}`);
+  } catch (error) {
+    if (request === hazardRequest) status("refreshStatus", `同步失败：${error.message}`, true);
+  }
+}
+
+function bind(id, eventName, statusId, action) {
+  const element = $(id);
+  element.addEventListener(eventName, async event => {
+    event.preventDefault();
+    const buttons = element.tagName === "FORM"
+      ? [...element.querySelectorAll('button[type="submit"]')]
+      : [element];
+    buttons.forEach(button => { button.disabled = true; });
+    status(statusId, "处理中…");
+    try {
+      status(statusId, await action() || "完成");
+    } catch (error) {
+      status(statusId, error.message, true);
+    } finally {
+      buttons.forEach(button => { button.disabled = false; });
+    }
+  });
+}
+
+bind("photoForm", "submit", "photoStatus", async () => {
+  const files = [...$("photoFiles").files];
+  const failures = [];
+  let success = 0;
+  for (const file of files) {
+    try {
+      await upload("/api/photos", file);
+      success++;
+    } catch (error) {
+      failures.push(`${file.name}：${error.message}`);
+    }
+  }
+  $("photoFiles").value = "";
+  await Promise.all([loadWorkspace(), success ? refreshMap({ fit: true }) : null]);
+  if (failures.length) throw new Error(`成功 ${success}/${files.length} 张；${failures.join("；")}`);
+  return `上传成功：${success} 张。`;
+});
+
+bind("samplePhoto", "click", "photoStatus", async () => {
+  await uploadSample("/samples/sample.jpg", "/api/photos", "sample.jpg");
+  await Promise.all([loadWorkspace(), refreshMap({ fit: true })]);
+  return "示例照片已上传。";
+});
+
+bind("routeForm", "submit", "routeStatus", async () => {
+  await upload("/api/routes", $("routeFile").files[0]);
+  $("routeFile").value = "";
+  await Promise.all([loadWorkspace(), refreshMap({ fit: true })]);
+  return "路线导入成功。";
+});
+
+bind("sampleRoute", "click", "routeStatus", async () => {
+  await uploadSample("/samples/sample.kml", "/api/routes", "sample.kml");
+  await Promise.all([loadWorkspace(), refreshMap({ fit: true })]);
+  return "示例路线已导入。";
+});
+
+bind("makeNotebook", "click", "notebookStatus", async () => {
+  const { notebook } = await api("/api/notebook", { method: "POST" });
+  $("notebook").textContent = notebook;
+  return "已根据当前照片与路线生成野簿。";
+});
+
+bind("docForm", "submit", "docStatus", async () => {
+  const { document: doc } = await upload("/api/documents", $("docFile").files[0]);
+  $("docFile").value = "";
+  await loadDocs();
+  return `${doc.title} 已入库。`;
+});
+
+bind("askForm", "submit", "askStatus", async () => {
+  $("answer").hidden = true;
+  $("citations").replaceChildren();
+  const question = $("question").value.trim();
+  if (!question) throw new Error("请填写问题。");
+  const { answer, citations } = await sendJSON("/api/ask", { question });
+  $("answer").textContent = answer;
+  $("answer").hidden = false;
+  for (const citation of citations) {
+    item($("citations"),
+      `[${citation.ref}] ${citation.title} · 片段 ${citation.chunk}：${citation.excerpt}`);
+  }
+  return citations.length ? `返回 ${citations.length} 条资料引用。` : "无命中。";
+});
+
+$("fillHazard").addEventListener("click", () => {
+  $("hazardTitle").value = "示例落石点";
+  $("lat").value = "34.2500";
+  $("lon").value = "110.1200";
+  $("hazardNote").value = "示例数据非真实实测：用于演示双标签页共享。";
+});
+
+bind("hazardForm", "submit", "hazardStatus", async () => {
+  await sendJSON("/api/hazards", {
+    title: $("hazardTitle").value.trim(),
+    note: $("hazardNote").value.trim(),
+    lat: $("lat").valueAsNumber,
+    lon: $("lon").valueAsNumber,
+  });
+  $("hazardForm").reset();
+  await Promise.all([loadHazards(), refreshMap({ fit: true })]);
+  return "标记已保存，同一服务的其他标签页可以查看。";
+});
+
+$("refreshMap").addEventListener("click", () => { void refreshMap({ fit: true }); });
+$("refreshHazards").addEventListener("click", () => {
+  void loadHazards();
+  void refreshMap();
+});
+
+setInterval(loadHazards, 5000);
+void loadHazards();
+Promise.all([loadWorkspace(), loadDocs()]).catch(error => {
+  status("startup", `初始化失败：${error.message}`, true);
+});
+initializeMap();
+</script>
+</body>
+</html>

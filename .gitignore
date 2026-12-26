@@ -1,0 +1,36 @@
+# Python 缓存和虚拟环境
+__pycache__/
+*.py[cod]
+.venv/
+
+# 本地环境配置（保留示例配置）
+.env
+.env.*
+!.env.example
+
+# MVP 脚本生成的样件（不影响仓库根目录的 data/）
+/mvp/**/data/demo/
+/mvp/**/fieldbook.md
+
+# Web Demo 运行产物
+/demo/**/tmp/
+/demo/**/temp/
+/demo/**/uploads/
+/demo/**/*.tmp
+/demo/**/*.log
+/demo/**/*.db
+/demo/**/*.db-*
+/demo/**/*.sqlite
+/demo/**/*.sqlite-*
+/demo/**/*.sqlite3
+/demo/**/*.sqlite3-*
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# IDE 和编辑器
+.vscode/
+.idea/
+*.swp
+*.swo
