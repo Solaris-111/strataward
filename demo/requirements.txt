@@ -1,6 +1,4 @@
-demo/
-├── app.py
-├── requirements.txt
-├── README.md
-└── static/
-    └── index.html
+fastapi
+uvicorn
+pillow
+python-multipart

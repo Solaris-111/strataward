@@ -13,6 +13,7 @@ __pycache__/
 /mvp/**/fieldbook.md
 
 # Web Demo 运行产物
+/demo/data/
 /demo/**/tmp/
 /demo/**/temp/
 /demo/**/uploads/

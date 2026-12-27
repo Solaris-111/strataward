@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import io
+import json
 import math
 import re
+import sqlite3
 import warnings
 import zipfile
 from collections import Counter
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
@@ -19,6 +22,7 @@ from PIL import Image, TiffImagePlugin, UnidentifiedImageError
 from pydantic import BaseModel, Field
 
 BASE = Path(__file__).resolve().parent
+DB_PATH = BASE / "data" / "strataward.db"
 LABEL = "示例数据非真实实测"
 MB = 1024 * 1024
 KML_LIMIT = 2 * MB
@@ -28,40 +32,206 @@ Image.MAX_IMAGE_PIXELS = 24_000_000
 app = FastAPI(title="StrataWard 野外地质工作台")
 lock = Lock()
 
-workspace = {
-    "photos": [],
-    "routes": [],
-    "hazards": [],
-    "notebook": None,
-}
+SCHEMA = (
+    """
+    CREATE TABLE IF NOT EXISTS photos (
+        id TEXT PRIMARY KEY, name TEXT, width INTEGER, height INTEGER,
+        gps_lat REAL, gps_lon REAL, gps_status TEXT
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS routes (
+        id TEXT PRIMARY KEY, name TEXT, kml_name TEXT,
+        track_point_count INTEGER, invalid_coordinate_count INTEGER
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS tracks (
+        id TEXT PRIMARY KEY, route_id TEXT, name TEXT, note TEXT,
+        point_count INTEGER, points_json TEXT
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS stations (
+        id TEXT PRIMARY KEY, route_id TEXT, name TEXT, note TEXT,
+        lat REAL, lon REAL, alt REAL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS hazards (
+        id TEXT PRIMARY KEY, title TEXT, note TEXT, lat REAL, lon REAL,
+        created_at TEXT
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS documents (
+        id TEXT PRIMARY KEY, title TEXT
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS chunks (
+        id TEXT PRIMARY KEY, doc_id TEXT, number INTEGER, excerpt TEXT
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS meta (
+        key TEXT PRIMARY KEY, value TEXT
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS tracks_route_id ON tracks (route_id)",
+    "CREATE INDEX IF NOT EXISTS stations_route_id ON stations (route_id)",
+    "CREATE INDEX IF NOT EXISTS chunks_doc_number ON chunks (doc_id, number)",
+)
 
-DOCS = {
-    "demo-observe": {
-        "id": "demo-observe",
-        "title": "野外记录卡（示例）",
-        "chunks": [
+SEED_DOCUMENTS = (
+    (
+        "demo-observe",
+        "野外记录卡（示例）",
+        (
             "描述露头时，先记站点编号、坐标和观察时间，再写岩性、颜色、粒度、层理和风化程度。把直接观察与解释分开记录。",
             "照片应记录拍摄方向、比例尺和对应站点。照片缺少 EXIF GPS 时标记为待补录，不应把邻近站点的坐标当作照片实测坐标。",
-        ],
-    },
-    "demo-route": {
-        "id": "demo-route",
-        "title": "路线数据检查（示例）",
-        "chunks": [
+        ),
+    ),
+    (
+        "demo-route",
+        "路线数据检查（示例）",
+        (
             "KML 中的 Point 可作为站点，LineString 或 gx:Track 可用于记录轨迹。KML 坐标顺序是经度、纬度、可选高程。",
             "导入后检查轨迹是否中断、站点是否重复、坐标是否偏移。奥维数据如果经过坐标偏移或转换，应核对导出设置后再使用。",
-        ],
-    },
-    "demo-hazard": {
-        "id": "demo-hazard",
-        "title": "危险标记字段说明（示例）",
-        "chunks": [
+        ),
+    ),
+    (
+        "demo-hazard",
+        "危险标记字段说明（示例）",
+        (
             "记录落石等危险时，填写位置、现场现象、记录时间与建议措施。共享标记仅用于信息提示，不能替代现场风险评估。",
             "发现地面湿滑时，可记录湿滑范围、能见度和可通行性，并注明是否需要复核。",
-        ],
-    },
-}
+        ),
+    ),
+)
 INDEX = {}
+
+
+@contextmanager
+def database(write=False):
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.row_factory = sqlite3.Row
+        with conn:
+            conn.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            yield conn
+
+
+def insert_document(conn, doc):
+    conn.execute(
+        "INSERT INTO documents (id, title) VALUES (?, ?)",
+        (doc["id"], doc["title"]),
+    )
+    conn.executemany(
+        "INSERT INTO chunks (id, doc_id, number, excerpt) VALUES (?, ?, ?, ?)",
+        (
+            (f"{doc['id']}:{number}", doc["id"], number, excerpt)
+            for number, excerpt in enumerate(doc["chunks"], 1)
+        ),
+    )
+
+
+def read_photos(conn):
+    photos = []
+    for row in conn.execute(
+        "SELECT id, name, width, height, gps_lat, gps_lon, gps_status "
+        "FROM photos ORDER BY rowid"
+    ):
+        lat, lon = row["gps_lat"], row["gps_lon"]
+        photos.append({
+            "id": row["id"],
+            "name": row["name"],
+            "width": row["width"],
+            "height": row["height"],
+            "gps": {"lat": lat, "lon": lon} if lat is not None and lon is not None else None,
+            "gps_status": row["gps_status"],
+        })
+    return photos
+
+
+def insert_route(conn, route):
+    conn.execute(
+        "INSERT INTO routes (id, name, kml_name, track_point_count, invalid_coordinate_count) "
+        "VALUES (:id, :name, :kml_name, :track_point_count, :invalid_coordinate_count)",
+        route,
+    )
+    conn.executemany(
+        "INSERT INTO tracks (id, route_id, name, note, point_count, points_json) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            (uuid4().hex, route["id"], track["name"], track["note"],
+             track["point_count"], json.dumps(track["points"]))
+            for track in route["tracks"]
+        ),
+    )
+    conn.executemany(
+        "INSERT INTO stations (id, route_id, name, note, lat, lon, alt) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (
+            (uuid4().hex, route["id"], station["name"], station["note"],
+             station["lat"], station["lon"], station["alt"])
+            for station in route["stations"]
+        ),
+    )
+
+
+def read_tracks(conn, route_id, include_points=True):
+    if include_points:
+        rows = conn.execute(
+            "SELECT name, note, point_count, points_json FROM tracks "
+            "WHERE route_id = ? ORDER BY rowid",
+            (route_id,),
+        )
+    else:
+        rows = conn.execute(
+            "SELECT name, note, point_count FROM tracks WHERE route_id = ? ORDER BY rowid",
+            (route_id,),
+        )
+    tracks = []
+    for row in rows:
+        track = dict(row)
+        if include_points:
+            track["points"] = json.loads(track.pop("points_json"))
+        tracks.append(track)
+    return tracks
+
+
+def read_routes(conn, include_points=True):
+    routes = []
+    for row in conn.execute(
+        "SELECT id, name, kml_name, track_point_count, invalid_coordinate_count "
+        "FROM routes ORDER BY rowid"
+    ):
+        routes.append({
+            "id": row["id"],
+            "name": row["name"],
+            "kml_name": row["kml_name"],
+            "track_point_count": row["track_point_count"],
+            "tracks": read_tracks(conn, row["id"], include_points),
+            "stations": [
+                dict(station)
+                for station in conn.execute(
+                    "SELECT name, note, lon, lat, alt FROM stations "
+                    "WHERE route_id = ? ORDER BY rowid",
+                    (row["id"],),
+                )
+            ],
+            "invalid_coordinate_count": row["invalid_coordinate_count"],
+        })
+    return routes
+
+
+def read_hazards(conn):
+    return [
+        dict(row)
+        for row in conn.execute(
+            "SELECT id, title, note, lat, lon, created_at FROM hazards ORDER BY rowid"
+        )
+    ]
 
 
 def now():
@@ -77,10 +247,30 @@ def clean_name(name: str | None, fallback: str):
 
 
 def append_limited(key, value, limit):
-    with lock:
-        if len(workspace[key]) >= limit:
+    with lock, database(write=True) as conn:
+        count_sql = {
+            "photos": "SELECT COUNT(*) FROM photos",
+            "hazards": "SELECT COUNT(*) FROM hazards",
+        }[key]
+        if conn.execute(count_sql).fetchone()[0] >= limit:
             raise HTTPException(409, f"本次演示的 {key} 已达上限，请重启服务清空")
-        workspace[key].append(value)
+        if key == "photos":
+            gps = value["gps"]
+            conn.execute(
+                "INSERT INTO photos (id, name, width, height, gps_lat, gps_lon, gps_status) "
+                "VALUES (:id, :name, :width, :height, :gps_lat, :gps_lon, :gps_status)",
+                {
+                    **value,
+                    "gps_lat": gps["lat"] if gps is not None else None,
+                    "gps_lon": gps["lon"] if gps is not None else None,
+                },
+            )
+        else:
+            conn.execute(
+                "INSERT INTO hazards (id, title, note, lat, lon, created_at) "
+                "VALUES (:id, :title, :note, :lat, :lon, :created_at)",
+                value,
+            )
 
 
 async def read_upload(file: UploadFile, limit: int):
@@ -147,11 +337,12 @@ def index():
 
 @app.get("/api/state")
 def get_state():
-    with lock:
+    with lock, database() as conn:
+        notebook = conn.execute("SELECT value FROM meta WHERE key = 'notebook'").fetchone()
         return result(
-            photos=list(workspace["photos"]),
-            routes=[route_summary(route) for route in workspace["routes"]],
-            notebook=workspace["notebook"],
+            photos=read_photos(conn),
+            routes=[route_summary(route) for route in read_routes(conn, include_points=False)],
+            notebook=notebook["value"] if notebook is not None else None,
         )
 
 
@@ -179,10 +370,10 @@ def lnglat(point):
 @app.get("/api/map-data", response_class=JSONResponse)
 def get_map_data():
     # 上传完成后记录不再修改，取快照后在锁外组装大轨迹。
-    with lock:
-        routes = list(workspace["routes"])
-        photos = list(workspace["photos"])
-        hazards = list(workspace["hazards"])
+    with lock, database() as conn:
+        routes = read_routes(conn)
+        photos = read_photos(conn)
+        hazards = read_hazards(conn)
 
     features = []
     for route in routes:
@@ -446,27 +637,28 @@ async def upload_route(file: UploadFile = File(...)):
         "stations": stations,
         "invalid_coordinate_count": invalid,
     }
-    with lock:
-        if len(workspace["routes"]) >= 10:
+    with lock, database(write=True) as conn:
+        if conn.execute("SELECT COUNT(*) FROM routes").fetchone()[0] >= 10:
             raise HTTPException(409, "最多导入 10 个路线文件，请重启服务清空")
-        workspace["routes"].append(route)
+        insert_route(conn, route)
     return result(route=route_summary(route))
 
 
 @app.get("/api/routes/{route_id}")
 def get_route(route_id: str):
-    with lock:
-        route = next((route for route in workspace["routes"] if route["id"] == route_id), None)
+    with lock, database() as conn:
+        route = conn.execute("SELECT id FROM routes WHERE id = ?", (route_id,)).fetchone()
+        tracks = read_tracks(conn, route_id) if route is not None else None
     if route is None:
         raise HTTPException(404, "路线不存在")
-    return result(tracks=route["tracks"])
+    return result(tracks=tracks)
 
 
 @app.post("/api/notebook")
 def generate_notebook():
-    with lock:
-        photos = list(workspace["photos"])
-        routes = list(workspace["routes"])
+    with lock, database(write=True) as conn:
+        photos = read_photos(conn)
+        routes = read_routes(conn, include_points=False)
         if not photos or not routes:
             raise HTTPException(400, "请先上传至少一张照片并导入一个路线文件")
 
@@ -500,7 +692,10 @@ def generate_notebook():
                 )
         lines.extend(["", "## 待补录", "岩性、产状、露头描述、照片方向及照片与站点的对应关系。"])
         notebook = "\n".join(lines)
-        workspace["notebook"] = notebook
+        conn.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES ('notebook', ?)",
+            (notebook,),
+        )
 
     return result(notebook=notebook)
 
@@ -522,16 +717,52 @@ def index_document(doc):
     ]
 
 
-for example_doc in DOCS.values():
-    index_document(example_doc)
+def read_indexed_documents(conn):
+    indexed = []
+    for doc in conn.execute("SELECT id, title FROM documents ORDER BY rowid"):
+        doc_id, title = doc["id"], doc["title"]
+        if doc_id not in INDEX:
+            chunks = [
+                row["excerpt"]
+                for row in conn.execute(
+                    "SELECT excerpt FROM chunks WHERE doc_id = ? ORDER BY number",
+                    (doc_id,),
+                )
+            ]
+            index_document({"id": doc_id, "title": title, "chunks": chunks})
+        indexed.append((doc_id, title, INDEX[doc_id]))
+    return indexed
+
+
+def initialize_storage():
+    with lock:
+        DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+        with database(write=True) as conn:
+            for statement in SCHEMA:
+                conn.execute(statement)
+            for doc_id, title, chunks in SEED_DOCUMENTS:
+                if conn.execute(
+                    "SELECT 1 FROM documents WHERE id = ?", (doc_id,)
+                ).fetchone() is None:
+                    insert_document(conn, {"id": doc_id, "title": title, "chunks": chunks})
+        with database() as conn:
+            INDEX.clear()
+            read_indexed_documents(conn)
 
 
 @app.get("/api/documents")
 def list_documents():
-    with lock:
+    with lock, database() as conn:
         documents = [
-            {"id": doc["id"], "title": doc["title"], "chunk_count": len(doc["chunks"])}
-            for doc in DOCS.values()
+            dict(row)
+            for row in conn.execute(
+                """
+                SELECT d.id, d.title,
+                       (SELECT COUNT(*) FROM chunks WHERE doc_id = d.id) AS chunk_count
+                FROM documents AS d
+                ORDER BY d.rowid
+                """
+            )
         ]
     return result(documents=documents)
 
@@ -562,9 +793,10 @@ async def upload_document(file: UploadFile = File(...)):
         raise HTTPException(413, "单份资料最多支持 500 个片段，请合并短段或拆分文件")
     doc = {"id": uuid4().hex, "title": title, "chunks": chunks}
     with lock:
-        if len(DOCS) >= 23:
-            raise HTTPException(409, "已达 20 份自定义资料上限，请重启服务清空")
-        DOCS[doc["id"]] = doc
+        with database(write=True) as conn:
+            if conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0] >= 23:
+                raise HTTPException(409, "已达 20 份自定义资料上限，请重启服务清空")
+            insert_document(conn, doc)
         index_document(doc)
     return result(document={"id": doc["id"], "title": title, "chunk_count": len(chunks)})
 
@@ -576,8 +808,8 @@ class Question(BaseModel):
 @app.post("/api/ask")
 def ask(body: Question):
     query = set(terms(body.question))
-    with lock:
-        indexed = [(doc_id, DOCS[doc_id]["title"], rows) for doc_id, rows in INDEX.items()]
+    with lock, database() as conn:
+        indexed = read_indexed_documents(conn)
 
     frequencies = Counter()
     candidates = []
@@ -638,8 +870,11 @@ def add_hazard(body: Hazard):
 
 @app.get("/api/hazards")
 def list_hazards():
-    with lock:
-        return result(hazards=list(reversed(workspace["hazards"])))
+    with lock, database() as conn:
+        return result(hazards=list(reversed(read_hazards(conn))))
+
+
+initialize_storage()
 
 
 if __name__ == "__main__":
