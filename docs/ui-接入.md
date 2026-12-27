@@ -1,8 +1,8 @@
 # UI 接入（前端 小溪 看）
 
-> 前端按 **React + TypeScript + Vite + MapLibre GL JS** 完整架构搭建，替换 demo 里的单文件 `index.html`。
+> 前端按 **React + TypeScript + Vite + MapLibre GL JS** 完整架构搭建，替换 `demo/static/index.html`（过渡兜底）。
 >
-> 进度标注：`🚧 规划中`（demo 当前是 603 行单文件 HTML，未拆分 React 工程）。后端接口以 [`docs/接口契约.md`](接口契约.md) 为准。
+> 进度标注：`✅ web/ 骨架已建，UI 待实现`。后端接口以 [`docs/接口契约.md`](接口契约.md) 为准。
 
 ## 1. 工程初始化
 
