@@ -175,15 +175,6 @@ python -m uvicorn demo.app:app
 
 用电脑浏览器打开 <http://127.0.0.1:8000>。业务数据保存在 `demo/data/strataward.db`。
 
-验证照片野簿逻辑（仅需 Pillow，不需要 Ollama）：
-
-```bash
-python -m pip install Pillow
-python mvp/main.py
-```
-
-其余模块验证脚本分别在 `mvp/rag/`、`mvp/route/`、`mvp/safety/`。
-
 ---
 
 ## 部署
@@ -299,7 +290,6 @@ gantt
 | --- | --- |
 | `demo/` | Web Demo：按模块拆分的后端（app/db/storage/routers/...）+ 过渡前端 |
 | `web/` | React + TS + Vite 前端骨架 |
-| `mvp/` | 四个模块的独立验证脚本（验证逻辑，非产品入口） |
 | `data/` | 可公开分发的样例（标注「示例数据非真实实测」） |
 | `docs/` | 组员文档（接口契约 / 接入 / 部署 / 目录 / 数据） |
 
