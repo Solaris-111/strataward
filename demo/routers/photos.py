@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import io
+import struct
 from uuid import uuid4
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import Response
-from PIL import Image, TiffImagePlugin, UnidentifiedImageError
+from PIL import Image, TiffImagePlugin
 
 from .. import storage, utils
 from ..exif import GPS_IFD, photo_metadata
@@ -21,7 +22,8 @@ async def upload_photo(file: UploadFile = File(...)):
     try:
         width, height, gps = photo_metadata(data)
     except (
-        UnidentifiedImageError, OSError, SyntaxError, ValueError, TypeError,
+        OSError, SyntaxError, ValueError, TypeError, EOFError,
+        ArithmeticError, LookupError, struct.error,
         Image.DecompressionBombError, Image.DecompressionBombWarning,
     ) as exc:
         raise HTTPException(400, "无法读取照片，文件可能损坏或像素过大") from exc

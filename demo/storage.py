@@ -130,6 +130,8 @@ def append_limited(key, value, limit):
             "hazards": "SELECT COUNT(*) FROM hazards",
         }[key]
         if conn.execute(count_sql).fetchone()[0] >= limit:
+            if key == "photos":
+                raise HTTPException(409, f"照片数量已达上限（{limit} 张）")
             raise HTTPException(409, f"本次演示的 {key} 已达上限，请重启服务清空")
         if key == "photos":
             gps = value["gps"]

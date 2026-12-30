@@ -3,21 +3,27 @@ from __future__ import annotations
 
 import io
 import math
-import warnings
+from numbers import Real
 
 from fastapi import HTTPException
 from PIL import Image
 
 GPS_IFD = 0x8825
-Image.MAX_IMAGE_PIXELS = 24_000_000
+MAX_PHOTO_PIXELS = 24_000_000
 
 
 def exif_coordinate(values, ref, refs, maximum):
     if isinstance(ref, bytes):
-        ref = ref.decode("ascii", errors="ignore")
-    ref = str(ref).strip("\x00 ").upper()
+        ref = ref.decode("ascii")
+    if not isinstance(ref, str) or not ref.isascii():
+        raise ValueError("Invalid hemisphere")
+    ref = ref.strip("\x00 ").upper()
     if ref not in refs:
         raise ValueError("Invalid hemisphere")
+    if not isinstance(values, (tuple, list)) or len(values) != 3:
+        raise ValueError("Invalid DMS")
+    if any(not isinstance(v, Real) or isinstance(v, bool) for v in values):
+        raise ValueError("Invalid DMS")
     degree, minute, second = map(float, values)
     if not (0 <= degree <= maximum and 0 <= minute < 60 and 0 <= second < 60):
         raise ValueError("Invalid DMS")
@@ -27,21 +33,32 @@ def exif_coordinate(values, ref, refs, maximum):
     return round(-value if ref in ("S", "W") else value, 7)
 
 
+def _read_gps(image):
+    try:
+        tags = image.getexif().get_ifd(GPS_IFD)
+        return {
+            "lat": exif_coordinate(tags[2], tags[1], ("N", "S"), 90),
+            "lon": exif_coordinate(tags[4], tags[3], ("E", "W"), 180),
+        }
+    except Exception:
+        # 各格式的 EXIF 解析异常不统一；只放弃 GPS，像素解码仍必须通过。
+        return None
+
+
 def photo_metadata(data):
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", Image.DecompressionBombWarning)
-        with Image.open(io.BytesIO(data)) as image:
-            if image.format not in {"JPEG", "PNG", "WEBP", "TIFF"}:
-                raise HTTPException(400, "照片仅支持 JPEG、PNG、WebP、TIFF")
-            width, height = image.size
-            gps = None
-            try:
-                tags = image.getexif().get_ifd(GPS_IFD)
-                gps = {
-                    "lat": exif_coordinate(tags[2], tags[1], ("N", "S"), 90),
-                    "lon": exif_coordinate(tags[4], tags[3], ("E", "W"), 180),
-                }
-            except (KeyError, ValueError, TypeError, ZeroDivisionError, OSError, OverflowError):
-                pass
-            image.verify()
-            return width, height, gps
+    with Image.open(io.BytesIO(data)) as image:
+        if image.format not in {"JPEG", "PNG", "WEBP", "TIFF"}:
+            raise HTTPException(400, "照片仅支持 JPEG、PNG、WebP、TIFF")
+        width, height = image.size
+        if width * height > MAX_PHOTO_PIXELS:
+            raise ValueError("Too many pixels")
+        if image.format == "PNG":
+            # verify 必须紧接 open，且会停在 IEND 的固定 CRC 之前。
+            stream = io.BytesIO(data)
+            with Image.open(stream) as check:
+                check.verify()
+                if stream.read(4) != b"\xae\x42\x60\x82":
+                    raise ValueError("Invalid PNG end chunk")
+        gps = _read_gps(image)
+        image.load()  # 单靠 verify 无法发现 JPEG、TIFF 等像素数据被截断。
+        return width, height, gps
