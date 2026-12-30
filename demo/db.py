@@ -57,9 +57,25 @@ SCHEMA = (
         key TEXT PRIMARY KEY, value TEXT
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS notebooks (
+        id TEXT PRIMARY KEY, date TEXT, date_source TEXT NOT NULL,
+        route_id TEXT, station_id TEXT, observation TEXT NOT NULL,
+        reference_lat REAL, reference_lon REAL, reference_photo_ids_json TEXT NOT NULL,
+        missing_fields_json TEXT NOT NULL, markdown TEXT NOT NULL,
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS notebook_photos (
+        notebook_id TEXT NOT NULL, photo_id TEXT NOT NULL,
+        PRIMARY KEY (notebook_id, photo_id)
+    )
+    """,
     "CREATE INDEX IF NOT EXISTS tracks_route_id ON tracks (route_id)",
     "CREATE INDEX IF NOT EXISTS stations_route_id ON stations (route_id)",
     "CREATE INDEX IF NOT EXISTS chunks_doc_number ON chunks (doc_id, number)",
+    "CREATE INDEX IF NOT EXISTS notebook_photos_photo_id ON notebook_photos (photo_id)",
 )
 
 SEED_DOCUMENTS = (

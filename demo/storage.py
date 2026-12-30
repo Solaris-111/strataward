@@ -104,7 +104,7 @@ def read_routes(conn, include_points=True):
             "stations": [
                 dict(station)
                 for station in conn.execute(
-                    "SELECT name, note, lon, lat, alt FROM stations "
+                    "SELECT id, name, note, lon, lat, alt FROM stations "
                     "WHERE route_id = ? ORDER BY rowid",
                     (row["id"],),
                 )
@@ -112,6 +112,57 @@ def read_routes(conn, include_points=True):
             "invalid_coordinate_count": row["invalid_coordinate_count"],
         })
     return routes
+
+
+def insert_notebook(conn, record):
+    ref = record["reference_coordinate"] or {}
+    conn.execute(
+        """
+        INSERT INTO notebooks (
+            id, date, date_source, route_id, station_id, observation, reference_lat,
+            reference_lon, reference_photo_ids_json, missing_fields_json, markdown,
+            created_at, updated_at
+        ) VALUES (
+            :id, :date, :date_source, :route_id, :station_id, :observation, :lat,
+            :lon, :sources, :missing, :markdown, :created_at, :updated_at
+        )
+        """,
+        {
+            **record, "lat": ref.get("lat"), "lon": ref.get("lon"),
+            "sources": json.dumps(ref.get("source_photo_ids", [])),
+            "missing": json.dumps(record["missing_fields"]),
+        },
+    )
+    conn.executemany(
+        "INSERT INTO notebook_photos (notebook_id, photo_id) VALUES (?, ?)",
+        ((record["id"], photo_id) for photo_id in record["photo_ids"]),
+    )
+
+
+def read_notebooks(conn, record_id=None):
+    records = {}
+    params = (record_id,) if record_id is not None else ()
+    rows = conn.execute(
+        "SELECT * FROM notebooks " + ("WHERE id = ? " if params else "")
+        + "ORDER BY updated_at DESC, rowid DESC", params,
+    )
+    for row in rows:
+        record = dict(row)
+        lat, lon = record.pop("reference_lat"), record.pop("reference_lon")
+        sources = json.loads(record.pop("reference_photo_ids_json"))
+        record["reference_coordinate"] = (
+            {"lat": lat, "lon": lon, "source_photo_ids": sources}
+            if lat is not None and lon is not None else None
+        )
+        record["missing_fields"] = json.loads(record.pop("missing_fields_json"))
+        record["photo_ids"] = []
+        records[record["id"]] = record
+    for notebook_id, photo_id in conn.execute(
+        "SELECT notebook_id, photo_id FROM notebook_photos "
+        + ("WHERE notebook_id = ? " if params else "") + "ORDER BY rowid", params,
+    ):
+        records[notebook_id]["photo_ids"].append(photo_id)
+    return list(records.values())
 
 
 def read_hazards(conn):
