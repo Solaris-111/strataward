@@ -99,6 +99,24 @@ def test_query_non_http_endpoint_is_treated_as_not_configured(client, monkeypatc
     assert body["status"] == "offline" and "未配置" in body["message"]
 
 
+def test_query_endpoint_requires_host_and_accepts_uppercase_scheme(client, monkeypatch):
+    route = upload_sample(client)
+    monkeypatch.setenv("STRATAWARD_QUERY_ENDPOINT", "https://")
+    body = client.post("/api/routes/query", json={"route_id": route["id"], "query": "落石"}).json()
+    assert body["status"] == "offline" and "未配置" in body["message"]
+
+    monkeypatch.setenv("STRATAWARD_QUERY_ENDPOINT", "HTTPS://example.invalid/query")
+    called = {}
+
+    def fake_fetch(query, endpoint):
+        called["endpoint"] = endpoint
+        return [{"title": "在线结果", "url": "https://example.org/a", "fetched_at": "2026-12-31", "scope": "范围"}]
+
+    monkeypatch.setattr("demo.routers.routes.route_query.fetch_public_sources", fake_fetch)
+    body = client.post("/api/routes/query", json={"route_id": route["id"], "query": "落石"}).json()
+    assert body["status"] == "online" and called["endpoint"].startswith("HTTPS://")
+
+
 # ---- 在线（mock）与缓存降级 -------------------------------------------------
 
 def test_query_online_success_caches_result(client, monkeypatch):
@@ -215,6 +233,10 @@ def test_normalize_sources_filters_invalid_entries():
     payload = {"sources": [
         {"title": "好来源", "url": "https://example.org/a", "fetched_at": "2026-12-30", "scope": "演示"},
         {"title": "脚本链接", "url": "javascript:alert(1)"},
+        {"title": "缺少主机", "url": "https:///path"},
+        {"title": "无主机协议", "url": "https:foo"},
+        {"title": "含空白", "url": "https://example.org/a b"},
+        {"title": "过长", "url": "https://example.org/" + "x" * 3000},
         {"title": "", "url": "https://example.org/b"},
         {"url": "https://example.org/c"},
         "not-a-dict",

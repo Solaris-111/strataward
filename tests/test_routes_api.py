@@ -174,6 +174,23 @@ def test_archive_is_removed_when_database_insert_fails(client, monkeypatch):
     assert client.get("/api/state").json()["routes"] == []
 
 
+def test_partial_archive_is_cleaned_when_atomic_replace_fails(client, monkeypatch):
+    import demo.routers.routes as routes_module
+
+    def boom(src, dst):
+        raise OSError("simulated disk failure")
+
+    monkeypatch.setattr(routes_module.os, "replace", boom)
+    with pytest.raises(OSError):
+        upload_route(client, client.get("/samples/sample.kml").content, "sample.kml")
+    routes_dir = db.DB_PATH.parent / "routes"
+    leftovers = [p for p in routes_dir.rglob("*") if p.is_file()] if routes_dir.exists() else []
+    assert leftovers == []
+    route_dirs = [p for p in routes_dir.iterdir() if p.is_dir()] if routes_dir.exists() else []
+    assert route_dirs == []
+    assert client.get("/api/state").json()["routes"] == []
+
+
 def test_kml_original_is_archived_with_sha256(client):
     content = client.get("/samples/sample.kml").content
     route = upload_sample(client, "sample.kml")

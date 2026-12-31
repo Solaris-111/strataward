@@ -138,13 +138,41 @@ def _placemark_time(mark):
     return None, TIME_MISSING
 
 
-def _track_span(points, placemark_time, placemark_status):
-    """汇总轨迹时间：逐点时间首末非空值优先；没有任何逐点时间时退回 Placemark 级时间。"""
+def _placemark_span(mark):
+    """轨迹的 Placemark 级时间范围：TimeStamp 优先，其次 TimeSpan 的 begin/end 各自解析。
+
+    返回 ``(start_time, end_time, time_status)``；TimeSpan 任一端存在但无法解析时整段标
+    TIME_INVALID，不拿另一端猜补。
+    """
+    for child in mark:
+        if local_name(child) != "TimeStamp":
+            continue
+        raw = child_text(child, "when").strip()
+        if raw:
+            parsed = normalize_iso(raw)
+            return (parsed, parsed, TIME_OK) if parsed else (None, None, TIME_INVALID)
+    for child in mark:
+        if local_name(child) != "TimeSpan":
+            continue
+        begin_raw = child_text(child, "begin").strip()
+        end_raw = child_text(child, "end").strip()
+        if not begin_raw and not end_raw:
+            continue
+        start = normalize_iso(begin_raw) if begin_raw else None
+        end = normalize_iso(end_raw) if end_raw else None
+        if (begin_raw and start is None) or (end_raw and end is None):
+            return None, None, TIME_INVALID
+        return start, end, TIME_OK
+    return None, None, TIME_MISSING
+
+
+def _track_span(points, placemark_start, placemark_end, placemark_status):
+    """汇总轨迹时间：逐点时间首末非空值优先；没有任何逐点时间时退回 Placemark 级时间范围。"""
     times = [point["time"] for point in points if point.get("time")]
     if times:
         return times[0], times[-1], TIME_OK
-    if placemark_time:
-        return placemark_time, placemark_time, TIME_OK
+    if placemark_start or placemark_end:
+        return placemark_start, placemark_end, TIME_OK
     return None, None, placemark_status if placemark_status == TIME_INVALID else TIME_MISSING
 
 
@@ -191,6 +219,7 @@ def parse_route(data, coord_sys="wgs84"):
         title = child_text(mark, "name").strip()[:160]
         note = child_text(mark, "description").strip()[:500]
         mark_time, mark_time_status = _placemark_time(mark)
+        span_start, span_end, span_status = _placemark_span(mark)
 
         for geom in mark.iter():
             kind = local_name(geom)
@@ -233,7 +262,7 @@ def parse_route(data, coord_sys="wgs84"):
                         raise HTTPException(413, f"单次导入最多支持 {MAX_TRACK_POINTS:,} 个轨迹点")
                     points.append({**point, "time": None})
                 if points:
-                    start, end, status = _track_span(points, mark_time, mark_time_status)
+                    start, end, status = _track_span(points, span_start, span_end, span_status)
                     add_track(title, note, points, start, end, status)
 
             elif kind == "Track":
@@ -271,7 +300,7 @@ def parse_route(data, coord_sys="wgs84"):
                     if extra and normalize_iso(extra) is None:
                         invalid_time += 1
                 if points:
-                    start, end, status = _track_span(points, mark_time, mark_time_status)
+                    start, end, status = _track_span(points, span_start, span_end, span_status)
                     if status != TIME_OK and any(tok and normalize_iso(tok) is None for tok in whens):
                         status = TIME_INVALID
                     add_track(title, note, points, start, end, status)

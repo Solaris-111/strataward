@@ -10,7 +10,7 @@ from fastapi import HTTPException
 from demo import coords
 from demo import kml as kml_mod
 from demo.kml import parse_route, unpack_kml
-from demo.times import TIME_OK
+from demo.times import TIME_INVALID, TIME_OK
 
 from tests.helpers import gx_track, kml, line, placemark, point
 
@@ -174,6 +174,46 @@ def test_linestring_placemark_timestamp_sets_span_and_points_stay_null():
     assert track["end_time"] == "2026-12-28T08:00:00+08:00"
     assert track["time_status"] == TIME_OK
     assert [p["time"] for p in track["points"]] == [None, None]
+
+
+def test_linestring_timespan_keeps_begin_as_start_and_end_as_end():
+    extra = ("<TimeSpan><begin>2026-12-28T08:00:00+08:00</begin>"
+             "<end>2026-12-28T10:30:00+08:00</end></TimeSpan>")
+    tracks, _, _, _ = parse(kml(line("110.12,34.25 110.13,34.26", name="L1", extra=extra)))
+    track = tracks[0]
+    assert track["start_time"] == "2026-12-28T08:00:00+08:00"
+    assert track["end_time"] == "2026-12-28T10:30:00+08:00"
+    assert track["time_status"] == TIME_OK
+
+
+def test_linestring_timespan_only_begin_leaves_end_null():
+    extra = "<TimeSpan><begin>2026-12-28T08:00:00+08:00</begin></TimeSpan>"
+    tracks, _, _, _ = parse(kml(line("110.12,34.25 110.13,34.26", name="L1", extra=extra)))
+    track = tracks[0]
+    assert track["start_time"] == "2026-12-28T08:00:00+08:00"
+    assert track["end_time"] is None
+    assert track["time_status"] == TIME_OK
+
+
+def test_linestring_timespan_with_invalid_end_is_marked_not_partially_guessed():
+    extra = ("<TimeSpan><begin>2026-12-28T08:00:00+08:00</begin>"
+             "<end>2026/12/28 10:30</end></TimeSpan>")
+    tracks, _, _, _ = parse(kml(line("110.12,34.25 110.13,34.26", name="L1", extra=extra)))
+    track = tracks[0]
+    assert track["start_time"] is None and track["end_time"] is None
+    assert track["time_status"] == TIME_INVALID
+
+
+def test_gx_track_without_whens_uses_placemark_timespan():
+    extra = ("<TimeSpan><begin>2026-12-28T08:00:00+08:00</begin>"
+             "<end>2026-12-28T10:00:00+08:00</end></TimeSpan>")
+    xml = kml(placemark("T1", "<gx:Track><gx:coord>110.12 34.25</gx:coord>"
+                              "<gx:coord>110.13 34.26</gx:coord></gx:Track>", extra))
+    tracks, _, _, invalid_time = parse(xml)
+    assert invalid_time == 0
+    assert tracks[0]["start_time"] == "2026-12-28T08:00:00+08:00"
+    assert tracks[0]["end_time"] == "2026-12-28T10:00:00+08:00"
+    assert tracks[0]["time_status"] == TIME_OK
 
 
 def test_invalid_coordinates_are_counted_and_dropped():

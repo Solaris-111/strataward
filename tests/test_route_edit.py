@@ -64,12 +64,11 @@ def test_add_station_blank_time_treated_as_missing(client):
 
 def test_add_station_invalid_time_returns_400(client):
     route = upload_sample(client)
-    response = client.post(
-        f"/api/routes/{route['id']}/stations",
-        json=_station_payload(time="2026/12/28 09:00"),
-    )
-    assert response.status_code == 400
-    assert "ISO 8601" in response.json()["detail"]
+    url = f"/api/routes/{route['id']}/stations"
+    for bad in ("2026/12/28 09:00", "2026-12-28", "2026-W52-1", "2026-12-28T08"):
+        response = client.post(url, json=_station_payload(time=bad))
+        assert response.status_code == 400, bad
+        assert "ISO 8601" in response.json()["detail"]
 
 
 def test_add_station_too_long_time_returns_422(client):

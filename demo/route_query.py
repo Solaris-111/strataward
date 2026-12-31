@@ -13,7 +13,21 @@ from urllib.parse import urlparse
 
 MAX_SOURCES = 20
 MAX_RESPONSE_BYTES = 64 * 1024
+MAX_URL_LENGTH = 2048
 DEFAULT_TIMEOUT = 5.0
+
+
+def is_http_url(url) -> bool:
+    """只接受带主机名的 http/https URL；拒绝 javascript:、https:foo 之类。"""
+    if not isinstance(url, str) or not url or len(url) > MAX_URL_LENGTH:
+        return False
+    if any(ch.isspace() or ord(ch) < 0x20 for ch in url):
+        return False
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    return parsed.scheme.lower() in ("http", "https") and bool(parsed.netloc)
 
 
 def normalize_sources(payload) -> list[dict]:
@@ -31,7 +45,7 @@ def normalize_sources(payload) -> list[dict]:
         url = str(item.get("url") or "").strip()
         scope = str(item.get("scope") or "").strip()[:200]
         fetched_at = str(item.get("fetched_at") or "").strip()[:64]
-        if not title or urlparse(url).scheme.lower() not in ("http", "https"):
+        if not title or not is_http_url(url):
             continue
         cleaned.append({"title": title, "url": url, "fetched_at": fetched_at, "scope": scope})
     return cleaned

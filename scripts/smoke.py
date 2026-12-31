@@ -69,17 +69,33 @@ def upload(base, path, filename, content, content_type="application/octet-stream
 
 
 def check_map_layers(base, route_id, photo_id=None):
-    _, raw = http_request("GET", base + "/api/map-data")
+    status, raw = http_request("GET", base + "/api/map-data")
+    if status != 200:
+        raise SmokeFailure(f"GET /api/map-data → HTTP {status}: {raw[:300]!r}")
     collection = json.loads(raw.decode("utf-8"))
     if collection.get("type") != "FeatureCollection":
         raise SmokeFailure("map-data 不是 FeatureCollection")
     features = collection["features"]
-    track_ids = {f["properties"].get("track_id") for f in features if f["properties"].get("type") == "route"}
-    station_ids = {f["properties"].get("station_id") for f in features if f["properties"].get("type") == "station"}
-    if not any(tid for tid in track_ids if tid) or not any(sid for sid in station_ids if sid):
-        raise SmokeFailure("map-data 缺少轨迹或站点图层")
+    # 只认本次路线 id 生成的 feature（id 形如 route-<route_id>-<i> / station-<route_id>-<i>），
+    # 防止旧数据已存在时地图检查误通过。
+    route_feature_prefix = f"route-{route_id}-"
+    station_feature_prefix = f"station-{route_id}-"
+    route_features = [
+        f for f in features
+        if f.get("id", "").startswith(route_feature_prefix)
+        and f["properties"].get("type") == "route"
+        and f["properties"].get("track_id")
+    ]
+    station_features = [
+        f for f in features
+        if f.get("id", "").startswith(station_feature_prefix)
+        and f["properties"].get("type") == "station"
+        and f["properties"].get("station_id")
+    ]
+    if not route_features or not station_features:
+        raise SmokeFailure(f"map-data 缺少路线 {route_id[:8]}… 的轨迹或站点图层")
     if photo_id is not None:
-        photo_features = [f for f in features if f["id"] == f"photo-{photo_id}"]
+        photo_features = [f for f in features if f.get("id") == f"photo-{photo_id}"]
         if not photo_features:
             raise SmokeFailure(f"map-data 缺少照片 {photo_id} 的图层")
     return len(features)
@@ -173,6 +189,9 @@ def main(argv=None):
             run_main(base)
     except SmokeFailure as exc:
         print(f"FAIL {exc}", file=sys.stderr)
+        return 1
+    except (urllib.error.URLError, OSError, json.JSONDecodeError) as exc:
+        print(f"FAIL 无法访问 {base} 或响应不是 JSON：{exc}", file=sys.stderr)
         return 1
     return 0
 

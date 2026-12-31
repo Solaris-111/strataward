@@ -36,7 +36,7 @@ def get_state():
 
 @app.get("/api/map-data", response_class=JSONResponse)
 def get_map_data():
-    # 上传完成后记录不再修改，取快照后在锁外组装大轨迹。
+    # 在锁内取一致快照，锁外再组装大轨迹；站点/轨迹编辑后下次刷新即反映新状态。
     with db.lock, db.database() as conn:
         routes = storage.read_routes(conn)
         photos = storage.read_photos(conn)

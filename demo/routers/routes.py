@@ -28,13 +28,42 @@ def _route_or_404(conn, route_id):
     return route
 
 
+def _discard_file(path):
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _remove_archive(relative):
+    """删除归档文件，并在目录为空时清掉 routes/<id>/，不覆盖原始异常。"""
+    target = db.DB_PATH.parent / relative
+    _discard_file(target)
+    try:
+        target.parent.rmdir()
+    except OSError:
+        pass
+
+
 def _archive_original(route_id, data, name):
     """归档上传原件（KML/KMZ 原样保存，KMZ 不解压落盘）。返回 (data 目录相对路径, sha256)。"""
     extension = ".kmz" if name.lower().endswith(".kmz") else ".kml"
     relative = f"routes/{route_id}/original{extension}"
     target = db.DB_PATH.parent / relative
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(data)
+    temp = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
+    try:
+        temp.write_bytes(data)
+        os.replace(temp, target)
+    except Exception:
+        # 写盘失败时清理临时文件与半成品，避免留下无 DB 记录的孤儿原件。
+        _discard_file(temp)
+        _discard_file(target)
+        try:
+            target.parent.rmdir()
+        except OSError:
+            pass
+        raise
     return relative, hashlib.sha256(data).hexdigest()
 
 
@@ -77,7 +106,7 @@ async def upload_route(file: UploadFile = File(...), coord_sys: str = Form("wgs8
         try:
             storage.insert_route(conn, route)
         except Exception:
-            (db.DB_PATH.parent / route["original_path"]).unlink(missing_ok=True)
+            _remove_archive(route["original_path"])
             raise
         summary = storage.read_route(conn, route_id, include_points=False)
     return utils.result(route=route_summary(summary))
@@ -255,7 +284,8 @@ def patch_track(route_id: str, track_id: str, body: TrackPatch):
 @router.get("/api/routes/{route_id}/preview")
 def preview_route(route_id: str):
     with db.lock, db.database() as conn:
-        route = storage.read_route(conn, route_id, include_points=True)
+        # 预习清单只用轨迹摘要（点数/时间/状态），不反序列化 5 万个轨迹点。
+        route = storage.read_route(conn, route_id, include_points=False)
     if route is None:
         raise HTTPException(404, "路线不存在")
     return utils.result(
@@ -285,7 +315,7 @@ def query_route(body: RouteQuery):
     cached_sources = json.loads(cached["sources_json"]) if cached is not None else None
 
     endpoint = os.environ.get("STRATAWARD_QUERY_ENDPOINT", "").strip()
-    endpoint_configured = endpoint.startswith(("http://", "https://"))
+    endpoint_configured = route_query.is_http_url(endpoint)
     if endpoint_configured:
         try:
             sources = route_query.fetch_public_sources(query, endpoint)
