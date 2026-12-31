@@ -54,12 +54,15 @@ def get_map_data():
                 [lnglat(point) for point in points],
                 "route", track["name"], track["note"],
                 source=route["name"], point_count=len(points),
+                track_id=track["id"],
+                start_time=track["start_time"], end_time=track["end_time"],
             ))
         for i, station in enumerate(route["stations"]):
             features.append(map_feature(
                 f"station-{route['id']}-{i}", "Point", lnglat(station),
                 "station", station["name"], station["note"],
                 source=route["name"], altitude=station["alt"],
+                station_id=station["id"], time=station["time"],
             ))
 
     for photo in photos:

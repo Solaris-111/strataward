@@ -42,7 +42,7 @@
 | --- | --- | --- | --- |
 | 照片野簿 | 照片定位上图 → 可复核的野簿 | 读取 EXIF GPS/时间；有 GPS 上图、无 GPS 标待补；生成可编辑野簿草稿并导出 | ✅ 规则版 · 🚧 Ollama 起草 + PDF |
 | RAG 知识库问答 | 带出处的专业问答 | 资料入库、分块、检索、引用定位到原文；证据不足明说 | ✅ 关键词检索 · 🚧 向量 + Ollama 生成 |
-| 路线预习 | 奥维 KML/KMZ 导入上图 | 解析轨迹/站点/描述/时间，坐标校验统一 WGS84，地图显示与核对 | ✅ KML 导入上图 · 🚧 坐标转换 + 公开查询 |
+| 路线预习 | 奥维 KML/KMZ 导入上图 | 解析轨迹/站点/描述/时间，坐标校验统一 WGS84，地图显示与核对 | ✅ KML/KMZ + 时间字段 + 坐标转换 + 归档/编辑/预习清单 · ⏳ 奥维实导样件验收 |
 | 危险标记 | 人工标记 + 团队复核 | 人工选点记录类型/时间/来源，审核后共享，异常时明示同步状态 | ✅ 单机增查 · 🚧 团队共享 + 审核 |
 
 ### 1. 照片野簿
@@ -135,7 +135,7 @@ flowchart LR
 | 地图 | MapLibre GL JS + GeoJSON | 照片、轨迹、站点、危险标记图层 | 🚧 规划 |
 | 后端 | Python + FastAPI | 业务接口（multipart 上传、JSON 接口） | ✅ 已用 |
 | 照片 | Pillow / ExifTool | 读取 EXIF GPS 与拍摄时间 | ✅ Pillow · 🚧 ExifTool 备选 |
-| 路线 | KML/KMZ 解析 + pyproj | 奥维导入、坐标校验与 WGS84 转换 | ✅ KML 解析 · 🚧 pyproj |
+| 路线 | KML/KMZ 解析 + pyproj | 奥维导入、时间字段、坐标校验与 WGS84 转换、原件归档与编辑 | ✅ KML/KMZ 解析 + 时间 + 归档/编辑 · ✅ gcj02/bd09 纯算法 · ✅ pyproj（EPSG，可选依赖） |
 | 资料 | PyMuPDF + 本地 OCR | PDF 文本提取，扫描件 OCR | 🚧 规划（demo 仅 txt/md） |
 | 检索 | SQLite FTS5 + FAISS | 关键词匹配 + 向量语义召回 | 🚧 规划（demo 为内存 TF-IDF） |
 | 模型 | Ollama + qwen2.5:7b + nomic-embed-text | 本地生成与嵌入 | 🚧 规划 |
@@ -173,7 +173,16 @@ python -m pip install fastapi uvicorn python-multipart Pillow
 python -m uvicorn demo.app:app
 ```
 
-用电脑浏览器打开 <http://127.0.0.1:8000>。业务数据保存在 `demo/data/strataward.db`。
+用电脑浏览器打开 <http://127.0.0.1:8000>。业务数据保存在 `demo/data/strataward.db`（原件归档在 `demo/data/routes/`）。
+
+**测试与冒烟**（后端2 维护，详见 [`docs/部署手册.md`](docs/部署手册.md)）：
+
+```bash
+python -m pip install -r demo/requirements-dev.txt
+python -m pytest
+python scripts/smoke.py http://127.0.0.1:8000          # 服务启动后走主线四步
+python scripts/smoke.py http://127.0.0.1:8000 --verify # 重启服务后验证仍可回读
+```
 
 ---
 

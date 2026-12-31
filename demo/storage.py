@@ -1,4 +1,4 @@
-"""存储层读写与索引。后端1 负责（核心 SQLite）。"""
+"""存储层读写与索引。后端1 负责（核心 SQLite）；路线相关读写与站点/轨迹编辑由后端2 扩充。"""
 from __future__ import annotations
 
 import json
@@ -7,7 +7,8 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 
-from . import db
+from . import db, migrations
+from .times import TIME_MISSING, TIME_OK
 
 
 def insert_document(conn, doc):
@@ -43,75 +44,116 @@ def read_photos(conn):
 
 
 def insert_route(conn, route):
+    route = {
+        "coord_sys": "wgs84",
+        "original_path": None,
+        "original_sha256": None,
+        "uploaded_at": None,
+        "invalid_time_count": 0,
+        **route,
+    }
     conn.execute(
-        "INSERT INTO routes (id, name, kml_name, track_point_count, invalid_coordinate_count) "
-        "VALUES (:id, :name, :kml_name, :track_point_count, :invalid_coordinate_count)",
+        "INSERT INTO routes (id, name, kml_name, track_point_count, invalid_coordinate_count, "
+        "coord_sys, original_path, original_sha256, uploaded_at, invalid_time_count) "
+        "VALUES (:id, :name, :kml_name, :track_point_count, :invalid_coordinate_count, "
+        ":coord_sys, :original_path, :original_sha256, :uploaded_at, :invalid_time_count)",
         route,
     )
     conn.executemany(
-        "INSERT INTO tracks (id, route_id, name, note, point_count, points_json) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO tracks (id, route_id, name, note, point_count, points_json, "
+        "start_time, end_time, time_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
-            (uuid4().hex, route["id"], track["name"], track["note"],
-             track["point_count"], json.dumps(track["points"]))
+            (track.get("id") or uuid4().hex, route["id"], track["name"], track["note"],
+             track["point_count"], json.dumps(track["points"], ensure_ascii=False),
+             track.get("start_time"), track.get("end_time"),
+             track.get("time_status", TIME_MISSING))
             for track in route["tracks"]
         ),
     )
     conn.executemany(
-        "INSERT INTO stations (id, route_id, name, note, lat, lon, alt) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO stations (id, route_id, name, note, lat, lon, alt, time, time_status, sort_order) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
-            (uuid4().hex, route["id"], station["name"], station["note"],
-             station["lat"], station["lon"], station["alt"])
-            for station in route["stations"]
+            (station.get("id") or uuid4().hex, route["id"], station["name"], station["note"],
+             station["lat"], station["lon"], station.get("alt"), station.get("time"),
+             station.get("time_status", TIME_MISSING),
+             station.get("sort_order", index))
+            for index, station in enumerate(route["stations"], 1)
         ),
     )
 
 
-def read_tracks(conn, route_id, include_points=True):
+def _track_from_row(row, include_points):
+    track = {
+        "id": row["id"],
+        "name": row["name"],
+        "note": row["note"],
+        "point_count": row["point_count"],
+        "start_time": row["start_time"],
+        "end_time": row["end_time"],
+        "time_status": row["time_status"],
+    }
     if include_points:
-        rows = conn.execute(
-            "SELECT name, note, point_count, points_json FROM tracks "
-            "WHERE route_id = ? ORDER BY rowid",
+        track["points"] = json.loads(row["points_json"])
+    return track
+
+
+def read_tracks(conn, route_id, include_points=True):
+    columns = "id, name, note, point_count, start_time, end_time, time_status"
+    if include_points:
+        columns += ", points_json"
+    rows = conn.execute(
+        f"SELECT {columns} FROM tracks WHERE route_id = ? ORDER BY rowid",
+        (route_id,),
+    )
+    return [_track_from_row(row, include_points) for row in rows]
+
+
+def read_stations(conn, route_id):
+    return [
+        dict(station)
+        for station in conn.execute(
+            "SELECT id, name, note, lon, lat, alt, time, time_status, sort_order "
+            "FROM stations WHERE route_id = ? "
+            "ORDER BY COALESCE(sort_order, rowid), rowid",
             (route_id,),
         )
-    else:
-        rows = conn.execute(
-            "SELECT name, note, point_count FROM tracks WHERE route_id = ? ORDER BY rowid",
-            (route_id,),
-        )
-    tracks = []
-    for row in rows:
-        track = dict(row)
-        if include_points:
-            track["points"] = json.loads(track.pop("points_json"))
-        tracks.append(track)
-    return tracks
+    ]
+
+
+def _route_from_row(conn, row, include_points):
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "kml_name": row["kml_name"],
+        "track_point_count": row["track_point_count"],
+        "tracks": read_tracks(conn, row["id"], include_points),
+        "stations": read_stations(conn, row["id"]),
+        "invalid_coordinate_count": row["invalid_coordinate_count"],
+        "invalid_time_count": row["invalid_time_count"],
+        "coord_sys": row["coord_sys"],
+        "uploaded_at": row["uploaded_at"],
+    }
+
+
+_ROUTE_COLUMNS = (
+    "id, name, kml_name, track_point_count, invalid_coordinate_count, "
+    "invalid_time_count, coord_sys, uploaded_at"
+)
 
 
 def read_routes(conn, include_points=True):
     routes = []
-    for row in conn.execute(
-        "SELECT id, name, kml_name, track_point_count, invalid_coordinate_count "
-        "FROM routes ORDER BY rowid"
-    ):
-        routes.append({
-            "id": row["id"],
-            "name": row["name"],
-            "kml_name": row["kml_name"],
-            "track_point_count": row["track_point_count"],
-            "tracks": read_tracks(conn, row["id"], include_points),
-            "stations": [
-                dict(station)
-                for station in conn.execute(
-                    "SELECT name, note, lon, lat, alt FROM stations "
-                    "WHERE route_id = ? ORDER BY rowid",
-                    (row["id"],),
-                )
-            ],
-            "invalid_coordinate_count": row["invalid_coordinate_count"],
-        })
+    for row in conn.execute(f"SELECT {_ROUTE_COLUMNS} FROM routes ORDER BY rowid"):
+        routes.append(_route_from_row(conn, row, include_points))
     return routes
+
+
+def read_route(conn, route_id, include_points=True):
+    row = conn.execute(
+        f"SELECT {_ROUTE_COLUMNS} FROM routes WHERE id = ?", (route_id,)
+    ).fetchone()
+    return None if row is None else _route_from_row(conn, row, include_points)
 
 
 def read_hazards(conn):
@@ -148,6 +190,62 @@ def append_limited(key, value, limit):
                 "VALUES (:id, :title, :note, :lat, :lon, :created_at)",
                 value,
             )
+
+
+# ---- 路线编辑（后端2） ----------------------------------------------------
+
+def insert_station(conn, route_id, station):
+    conn.execute(
+        "INSERT INTO stations (id, route_id, name, note, lat, lon, alt, time, time_status, sort_order) "
+        "VALUES (:id, :route_id, :name, :note, :lat, :lon, :alt, :time, :time_status, :sort_order)",
+        {**station, "route_id": route_id},
+    )
+
+
+def read_station(conn, route_id, station_id):
+    row = conn.execute(
+        "SELECT id, name, note, lon, lat, alt, time, time_status, sort_order "
+        "FROM stations WHERE id = ? AND route_id = ?",
+        (station_id, route_id),
+    ).fetchone()
+    return None if row is None else dict(row)
+
+
+_STATION_EDITABLE = ("name", "note", "lon", "lat", "alt", "time", "time_status")
+
+
+def update_station(conn, station_id, updates):
+    fields = [(name, updates[name]) for name in _STATION_EDITABLE if name in updates]
+    if not fields:
+        return
+    assignments = ", ".join(f"{name} = ?" for name, _ in fields)
+    conn.execute(
+        f"UPDATE stations SET {assignments} WHERE id = ?",
+        [value for _, value in fields] + [station_id],
+    )
+
+
+def delete_station(conn, station_id):
+    conn.execute("DELETE FROM stations WHERE id = ?", (station_id,))
+
+
+def reorder_stations(conn, route_id, station_ids):
+    for order, station_id in enumerate(station_ids, 1):
+        conn.execute(
+            "UPDATE stations SET sort_order = ? WHERE id = ? AND route_id = ?",
+            (order, station_id, route_id),
+        )
+
+
+def update_track(conn, track_id, updates):
+    fields = [(name, updates[name]) for name in ("name", "note") if name in updates]
+    if not fields:
+        return
+    assignments = ", ".join(f"{name} = ?" for name, _ in fields)
+    conn.execute(
+        f"UPDATE tracks SET {assignments} WHERE id = ?",
+        [value for _, value in fields] + [track_id],
+    )
 
 
 def terms(text):
@@ -190,6 +288,7 @@ def initialize_storage():
         with db.database(write=True) as conn:
             for statement in db.SCHEMA:
                 conn.execute(statement)
+            migrations.apply(conn)
             for doc_id, title, chunks in db.SEED_DOCUMENTS:
                 if conn.execute(
                     "SELECT 1 FROM documents WHERE id = ?", (doc_id,)
