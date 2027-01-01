@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-const read = (file) => fs.readFileSync('dist/' + file, 'utf8')
+const read = (file) => fs.readFileSync('dist-trial/' + file, 'utf8')
 let entry = ''
 const html = read('index.html')
   .replace(/<script[^>]*src="\/([^"]+)"[^>]*><\/script>/, (_, path) => {
@@ -16,4 +16,4 @@ if (
   html.length < 1200000
 )
   throw Error('缺少本地资源')
-fs.writeFileSync('dist/StrataWard.html', html)
+fs.writeFileSync('dist-trial/StrataWard.html', html)

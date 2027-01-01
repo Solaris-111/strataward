@@ -48,6 +48,7 @@ import {
   type Picture,
   type Doc,
 } from './store'
+import { addStation } from './api/routes'
 import { ask } from './api/rag'
 import { addHazard, listHazards } from './api/hazards'
 import { generateNotebook } from './api/notebook'
@@ -145,7 +146,7 @@ function Importer({
   kind: Kind
   busy: boolean
   error: string
-  submit: (f: File) => void
+  submit: (f: File, coordSys: string) => void
   close: () => void
   live: boolean
 }) {
@@ -154,6 +155,7 @@ function Importer({
     [url, setUrl] = useState('')
   const input = useRef<HTMLInputElement>(null)
   const [issue, invalid] = useState('')
+  const [coordSys, setCoordSys] = useState('wgs84')
   function chooseFile(list: FileList | null) {
     const f = list?.[0]
     if (!f) return
@@ -224,13 +226,26 @@ function Importer({
           我确认可以使用这份资料进行检索
         </label>
       ) : null}
+      {kind === 'route' && live && (
+        <label className="routeCrs">
+          文件坐标系
+          <select value={coordSys} onChange={(e) => setCoordSys(e.target.value)}>
+            <option value="wgs84">WGS84</option>
+            <option value="gcj02">GCJ-02</option>
+            <option value="bd09">BD-09</option>
+          </select>
+        </label>
+      )}
       {live && <small>文件将上传至项目服务</small>}
       {(issue || error) && (
         <p role="alert" className="warning">
           {issue || error}
         </p>
       )}
-      <Action disabled={busy || !file || (kind === 'doc' && !ok)} click={() => file && submit(file)}>
+      <Action
+        disabled={busy || !file || (kind === 'doc' && !ok)}
+        click={() => file && submit(file, coordSys)}
+      >
         {busy ? '正在处理…' : { route: '导入并查看地图', doc: '确认入库', photo: '确认上传' }[kind]}
       </Action>
     </Dialog>
@@ -285,7 +300,7 @@ function Terrain({ home = false }: { home?: boolean }) {
 const store = database().catch(() => null)
 const local = location.protocol === 'file:' || window.__portable === true
 export default function App() {
-  const [live, setLive] = useState(() => !local && sessionStorage.getItem('sw-service') === 'on'),
+  const [live, setLive] = useState(() => !local && sessionStorage.getItem('sw-service') !== 'off'),
     [ready, readySet] = useState(false),
     [data, setData] = useState(defaults)
   const [page, setPage] = useState(-1),
@@ -365,12 +380,14 @@ export default function App() {
     }
   }, [ready])
 
+  const addingStation = mode === 'station'
   const key = live ? 'service' : 'trial'
   const persistence = useSurveySave(store, key, ready, data, say)
   const initialEdit = useRef('')
   const dirty = page === 6 && !!edit && JSON.stringify(edit) !== initialEdit.current
   const pending = useRef<null | (() => void)>(null)
   function leave(action: () => void) {
+    if (busy && addingStation) return
     if (!dirty) {
       action()
       return
@@ -554,9 +571,9 @@ export default function App() {
     load().catch(() => {
       if (!active) return
       if (live) {
-        sessionStorage.removeItem('sw-service')
+        sessionStorage.setItem('sw-service', 'off')
         setLive(false)
-        say('未连接到本机服务，已返回浏览器试用版')
+        say('服务未连接，已切换至本地模式')
       } else {
         persistence.initialize(data, true, true)
         readySet(true)
@@ -573,7 +590,8 @@ export default function App() {
     const timer = setInterval(() => {
       listHazards()
         .then(({ hazards }) => {
-          if (active) setData((s) => (s.hazards.length === hazards.length ? s : { ...s, hazards }))
+          if (active)
+            setData((s) => (JSON.stringify(s.hazards) === JSON.stringify(hazards) ? s : { ...s, hazards }))
         })
         .catch(() => {
           if (active) say('危险标记同步暂时中断')
@@ -593,6 +611,7 @@ export default function App() {
   useEffect(() => {
     function esc(e: KeyboardEvent) {
       if (e.key === 'Escape' && !modal) {
+        if (busy) return
         if (mode === 'locate') {
           show(true)
           go(2)
@@ -605,10 +624,10 @@ export default function App() {
     }
     window.addEventListener('keydown', esc)
     return () => window.removeEventListener('keydown', esc)
-  }, [modal, mode])
-  async function upload(f: File) {
+  }, [modal, mode, busy])
+  async function upload(f: File, coordSys: string) {
     if (modal === 'route') {
-      const r = await routeFrom(f, live)
+      const r = await routeFrom(f, live, coordSys)
       setData({ ...data, routes: [r, ...data.routes] })
       switchRoute(r.id)
       go(0)
@@ -663,6 +682,31 @@ export default function App() {
   }
   function savePoint() {
     if (!pin) return
+    if (addingStation) {
+      const input = { name: title.trim(), note: note.trim(), lat: pin.lat, lon: pin.lon, alt: null }
+      if (!input.name || busy) return
+      if (route.stations.some((s) => s.lon === pin.lon && s.lat === pin.lat)) {
+        fail('这里已有站点，请选择其他位置。')
+        return
+      }
+      run(async () => {
+        const created = live
+          ? (await addStation(route.id, input)).station
+          : { ...input, id: crypto.randomUUID() }
+        setData((previous) => ({
+          ...previous,
+          routes: previous.routes.map((r) =>
+            r.id === route.id ? { ...r, stations: [...r.stations, created] } : r,
+          ),
+        }))
+        setLayers((l) => [l[0], true, l[2], l[3]])
+        select(route.stations.length)
+        go(0)
+        if (live) say('站点已添加')
+        else persistence.after('站点已添加')
+      })
+      return
+    }
     if (mode === 'locate' && photo) {
       setData({
         ...data,
@@ -908,9 +952,7 @@ export default function App() {
           >
             <div className="teamInfo" role="presentation">
               <b>西岭调查组</b>
-              <small>
-                {live ? '连接本机服务 · 观察记录与补录仅存此浏览器' : '本地试用 · 使用浏览器存储'}
-              </small>
+              <small>{live ? '观察记录与照片位置保存在此浏览器' : '数据保存在此浏览器'}</small>
             </div>
             <button role="menuitem" onClick={() => leave(() => go(-1))}>
               开始调查
@@ -1018,7 +1060,7 @@ export default function App() {
             <div className="fieldPreview emptyRoute">
               <Track size={48} />
               <h2>等待导入第一条路线</h2>
-              <p>支持奥维导出的 KML / KMZ 文件。</p>
+
               <button onClick={() => go(2)}>先整理照片 ↗</button>
             </div>
           )}
@@ -1044,7 +1086,16 @@ export default function App() {
               if (matchMedia('(max-width:850px)').matches) setSnap(0)
             }}
             pin={pin}
-            pick={mode ? point : undefined}
+            pick={
+              mode
+                ? (position) => {
+                    if (!busy) {
+                      fail('')
+                      point(position)
+                    }
+                  }
+                : undefined
+            }
             side={!!(panel && station)}
           />
           {!mode && (
@@ -1180,15 +1231,16 @@ export default function App() {
           )}
           {!station && !mode && (
             <div className="trackHint paper">
-              这条路线只有轨迹。记录观察需要含站点的文件。
-              <button onClick={() => open('route')}>导入带站点的路线 ↗</button>
+              这条路线还没有站点。
+              <button onClick={() => startPick('station')}>在地图上添加站点 ↗</button>
             </div>
           )}
           {mode && (
             <div className="paper pickBox">
               <div className="between">
-                <h2>{mode === 'locate' ? '补录位置' : '标记危险'}</h2>
+                <h2>{mode === 'locate' ? '补录位置' : addingStation ? '添加站点' : '标记危险'}</h2>
                 <button
+                  disabled={busy}
                   aria-label="取消选点"
                   data-tip="取消选点"
                   onClick={() => {
@@ -1200,21 +1252,23 @@ export default function App() {
                   <X />
                 </button>
               </div>
-              <p>{pin ? coord(pin) : '在地图上点选位置，或直接选择站点。'}</p>
-              {mode === 'hazard' ? (
+              <p>{pin ? coord(pin) : addingStation ? '点选地图上的站点位置' : '点选地图或已有站点'}</p>
+              {mode !== 'locate' ? (
                 <>
-                  <label htmlFor="hazardName">危险名称</label>
+                  <label htmlFor="hazardName">{addingStation ? '站点名称' : '危险名称'}</label>
                   <input
                     id="hazardName"
-                    placeholder="危险名称"
+                    disabled={busy}
                     maxLength={80}
                     value={title}
                     onChange={(e) => name(e.target.value)}
                   />
-                  <label htmlFor="hazardInfo">现场情况（选填）</label>
+                  <label htmlFor="hazardInfo">
+                    {addingStation ? '站点备注（选填）' : '现场情况（选填）'}
+                  </label>
                   <textarea
                     id="hazardInfo"
-                    placeholder="补充现场情况（选填）"
+                    disabled={busy}
                     maxLength={500}
                     value={note}
                     onChange={(e) => describe(e.target.value)}
@@ -1223,9 +1277,9 @@ export default function App() {
               ) : (
                 <p>{photo && photoName(photo)}</p>
               )}
-              {pin && mode === 'hazard' && !title.trim() && <small>填写危险名称后即可保存。</small>}
-              <Action click={savePoint} disabled={busy || !pin || (mode === 'hazard' && !title.trim())}>
-                确认保存
+
+              <Action click={savePoint} disabled={busy || !pin || (mode !== 'locate' && !title.trim())}>
+                {busy ? '保存中…' : '确认保存'}
               </Action>
             </div>
           )}
@@ -1244,6 +1298,8 @@ export default function App() {
             </small>
           </div>
           <RouteReview
+            live={live}
+            addStation={() => startPick('station')}
             key={route.id}
             route={route}
             index={index}
@@ -1518,8 +1574,7 @@ export default function App() {
                         <Action click={() => begin()}>新增记录</Action>
                       ) : (
                         <>
-                          <p>当前路线只有轨迹。请在奥维里添加观察站点，再导出包含站点的 KML 或 KMZ。</p>
-                          <Action click={() => open('route')}>导入带站点的路线</Action>
+                          <Action click={() => startPick('station')}>在地图上添加站点</Action>
                         </>
                       )}
                     </div>
@@ -1842,7 +1897,7 @@ export default function App() {
           close={close}
           busy={busy}
           error={error}
-          submit={(f) => run(() => upload(f))}
+          submit={(f, coordSys) => run(() => upload(f, coordSys))}
         />
       )}
       {modal === 'renamePhoto' && photo && (
@@ -1889,7 +1944,7 @@ export default function App() {
       {modal === 'hazard' && hazard && (
         <Dialog title="危险详情" close={close}>
           <h3>{hazard.title}</h3>
-          <p>{hazard.note}</p>
+          {hazard.note && <p>{hazard.note}</p>}
           <p>{coord(hazard)}</p>
           <small>
             {hazard.created_at.replace('T', ' ')}　{hazard.id === 'fall' ? '示例标记' : '用户标记'}

@@ -8,7 +8,7 @@ import Opening from './src/components/Opening.tsx'
 // Emit the loading surface in the document so it does not depend on downloading React first.
 const component = (file: string) => readFileSync(new URL('./src/components/' + file, import.meta.url), 'utf8')
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     {
@@ -28,11 +28,11 @@ export default defineConfig({
       },
     },
   ],
-  build: { assetsInlineLimit: 5000000 },
+  build: mode === 'trial' ? { assetsInlineLimit: 5000000, outDir: 'dist-trial' } : {},
   server: {
     proxy: {
       '/api': 'http://127.0.0.1:8000',
       '/samples': 'http://127.0.0.1:8000',
     },
   },
-})
+}))

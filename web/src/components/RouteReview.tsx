@@ -4,8 +4,11 @@ import type { RouteSummary } from '../types'
 import { coord, num, photoName, type Entry, type Picture } from '../store'
 import { isExampleNote, isExamplePhoto } from '../records'
 import Atlas from './Atlas'
+import { getRoutePreview } from '../api/routes'
 
 type Props = {
+  live: boolean
+  addStation: () => void
   route: RouteSummary
   index: number
   entries: Entry[]
@@ -18,7 +21,47 @@ type Props = {
   locate: () => void
 }
 
+function RoutePreview({ id }: { id: string }) {
+  const [items, setItems] = useState<{ item: string; source: string }[]>()
+  const [error, setError] = useState('')
+  async function load() {
+    setError('')
+    try {
+      setItems((await getRoutePreview(id)).checklist)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '读取失败')
+    }
+  }
+  return (
+    <details
+      className="routePreview"
+      onToggle={(e) => {
+        if (e.currentTarget.open && !items) void load()
+      }}
+    >
+      <summary>路线预习</summary>
+      {error ? (
+        <p role="alert">
+          {error} <button onClick={load}>重试</button>
+        </p>
+      ) : items ? (
+        <ul>
+          {items.map(({ item, source }, i) => (
+            <li key={i}>
+              <small>{source}</small>
+              {item}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p role="status">正在读取…</p>
+      )}
+    </details>
+  )
+}
 export default function RouteReview({
+  live,
+  addStation,
   route,
   index,
   entries,
@@ -72,11 +115,13 @@ export default function RouteReview({
         <Atlas small route={route} index={index} select={reveal} />
         <div className="routeSource">
           <span>
-            <small>{route.kml_name}</small>
-            <small>
-              已读取 {route.track_point_count} 个轨迹点
-            </small>
+            <small data-clip="">{route.kml_name}</small>
+            <small>{route.track_point_count} 个轨迹点</small>
           </span>
+          <button className="newStation" onClick={addStation}>
+            <Plus size={16} />
+            添加站点
+          </button>
           <button onClick={openMap}>
             <MapIcon size={17} />
             在地图中打开
@@ -104,11 +149,7 @@ export default function RouteReview({
             </button>
           )}
         </div>
-        {rows.length === 0 && (
-          <p className="emptyRoute">
-            此路线只有轨迹，未包含观察站点。可在地图中查看轨迹，写观察需导入带站点的路线。
-          </p>
-        )}
+        {rows.length === 0 && <p className="emptyRoute">此路线还没有观察站点。</p>}
         {(missingOnly ? missing : rows).map(({ station, i, records, images }) => {
           const active = expanded === i
           const first = records[0]
@@ -150,6 +191,7 @@ export default function RouteReview({
                     <small>
                       {station.note && station.note + '　'}
                       {coord(station)}
+                      {station.time && <time>　{station.time.replace('T', ' ')}</time>}
                     </small>
                     {first ? (
                       <>
@@ -204,6 +246,7 @@ export default function RouteReview({
             </button>
           )}
         </div>
+        {live && <RoutePreview key={rows.length} id={route.id} />}
       </section>
     </section>
   )

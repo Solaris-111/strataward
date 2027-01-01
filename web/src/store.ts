@@ -180,6 +180,20 @@ export async function sync(saved?: Survey): Promise<Survey> {
       points: (features.get('route-' + r.id + '-' + i) || []).map(([lon, lat]) => ({ lon, lat, alt: null })),
     })),
   }))
+  // Local notes and manually placed photos must follow the same station after server reordering.
+  const positions = new Map(routes.map((r) => [r.id, new Map(r.stations.map((s, i) => [s.id, i]))]))
+  const previous = new Map(saved?.routes.map((r) => [r.id, r.stations]))
+  function stationIndex(route: string, index: number) {
+    const prior = previous.get(route)?.[index]
+    if (!prior) return -1
+    const current = positions.get(route)
+    if (prior.id) return current?.get(prior.id) ?? -1
+    // Older snapshots lack IDs. Never guess when two stations share a location.
+    const matches = routes
+      .find((r) => r.id === route)
+      ?.stations.filter((s) => s.lon === prior.lon && s.lat === prior.lat && s.name === prior.name)
+    return matches?.length === 1 ? (current?.get(matches[0].id) ?? -1) : -1
+  }
   return {
     routes,
     hazards,
@@ -187,12 +201,14 @@ export async function sync(saved?: Survey): Promise<Survey> {
       const local = saved?.docs.find((x) => x.id === d.id && x.title === d.title)
       return { ...d, chunks: local?.chunks || [], source: local?.source }
     }),
-    notes: saved?.notes || [],
+    notes: (saved?.notes || []).map((e) => ({ ...e, station: stationIndex(e.route, e.station) })),
     draft: state.notebook || '',
-    photos: state.photos.map(
-      (p) =>
-        saved?.photos.find((x) => x.id === p.id) || { ...p, url: '', title: p.name, route: '', time: '' },
-    ),
+    photos: state.photos.map((p) => {
+      const photo = saved?.photos.find((x) => x.id === p.id)
+      if (!photo) return { ...p, url: '', title: p.name, route: '', time: '' }
+      if (photo.station === undefined) return photo
+      return { ...photo, station: stationIndex(photo.route, photo.station) }
+    }),
   }
 }
 const MiB = 1024 * 1024
@@ -225,10 +241,10 @@ function unpack(bytes: Uint8Array) {
   }
   return result
 }
-export async function routeFrom(file: File, live: boolean): Promise<RouteSummary> {
+export async function routeFrom(file: File, live: boolean, coordSys = 'wgs84'): Promise<RouteSummary> {
   if (!/\.km[lz]$/i.test(file.name) || file.size > 8 * MiB)
     throw Error('请选择不超过 8 MiB 的 KML 或 KMZ 文件')
-  if (live) return detail((await uploadRoute(file)).route)
+  if (live) return detail((await uploadRoute(file, coordSys)).route)
   const raw = new Uint8Array(await file.arrayBuffer())
   const body = /\.kmz$/i.test(file.name) ? unpack(raw) : raw
   if (body.length > 2 * MiB) throw Error('KML 文件不能超过 2 MiB')

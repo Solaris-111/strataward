@@ -22,6 +22,8 @@ export interface Track {
 }
 
 export interface Station {
+  id?: string
+  time?: string | null
   name: string
   note: string
   lon: number

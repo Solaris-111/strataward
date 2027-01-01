@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
-    "build:trial": "tsc --noEmit && vite build && node preview.mjs",
+    "build": "tsc --noEmit && vite build",
+    "build:trial": "tsc --noEmit && vite build --mode trial && node preview.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
