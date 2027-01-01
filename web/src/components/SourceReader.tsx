@@ -171,8 +171,8 @@ export default function SourceReader({ doc, close, restore, citation, service }:
           <h3>需要选择原文件</h3>
           <p>
             {doc.chunks.length
-              ? '旧版只保存了检索片段。选回原文件后，系统会核对所有片段，匹配后在此浏览器保留全文。'
-              : '这份资料在当前浏览器中没有原文。可选择同名文件临时阅读，系统无法核对版本，不会上传或替换资料。'}
+              ? '选择原文件，片段匹配后即可在本机保留全文。'
+              : '选择同名文件临时阅读。请自行核对版本。'}
           </p>
           <input
             hidden

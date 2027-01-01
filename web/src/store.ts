@@ -117,7 +117,7 @@ export function defaults(): Survey {
         route: sample,
         id: 'fall',
         title: '落石风险点',
-        note: '示例标记，仅用于演示，非现场危险通报。',
+        note: '',
         lat: 37.723,
         lon: -119.662,
         created_at: '2026-06-18T09:30',

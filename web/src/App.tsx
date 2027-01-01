@@ -182,9 +182,9 @@ function Importer({
     return () => URL.revokeObjectURL(blob)
   }, [file, kind])
   const info = {
-    route: 'KML 或 KMZ，最大 8 MiB，解压后最大 2 MiB',
-    photo: 'JPEG、PNG、WebP' + (live ? '、TIFF' : '') + '，最大 12 MiB，2400 万像素',
-    doc: 'UTF-8 编码的 TXT 或 MD，最大 128 KiB',
+    route: 'KML / KMZ · 最大 8 MiB',
+    photo: 'JPEG、PNG、WebP' + (live ? '、TIFF' : '') + ' · 最大 12 MiB',
+    doc: 'TXT / MD · UTF-8 · 最大 128 KiB',
   }
   return (
     <Dialog title={kinds[kind]} close={close} wide={kind === 'photo'}>
@@ -223,19 +223,8 @@ function Importer({
           <input type="checkbox" checked={ok} onChange={(e) => check(e.target.checked)} />
           我确认可以使用这份资料进行检索
         </label>
-      ) : kind === 'route' ? (
-        <>
-          <h3>导入后核对路线</h3>
-          <small>只有轨迹时可查看路线和补录照片。要写观察记录，请在奥维中添加站点再导出。</small>
-          <p>保留已有的轨迹、站点和备注。没有底图的区域使用坐标网格。</p>
-        </>
-      ) : (
-        <p>自动读取 GPS。没有位置信息的照片可以稍后在地图上补录。</p>
-      )}
-      <small>
-        {live ? '文件将发送到本机项目服务。' : '文件仅在当前浏览器中处理。'}
-        {kind === 'doc' && '入库后，此浏览器会保留原文供查看。'}
-      </small>
+      ) : null}
+      {live && <small>文件将上传至项目服务</small>}
       {(issue || error) && (
         <p role="alert" className="warning">
           {issue || error}
@@ -969,7 +958,7 @@ export default function App() {
             <p>
               在地图上记录观察、补齐照片位置，
               <br />
-              按站点整理成可核对的调查野簿。
+              按站点生成调查野簿。
             </p>
           </section>
           <section className="launch">
@@ -1021,7 +1010,7 @@ export default function App() {
                     .map((p) => (
                       <img key={p.id} alt="" src={p.url} />
                     ))}
-                  {photos.some(isExamplePhoto) && <small>示例图 · AI 生成</small>}
+                  {photos.some(isExamplePhoto) && <small>AI 示意图</small>}
                 </div>
               )}
             </div>
@@ -1152,7 +1141,7 @@ export default function App() {
                         onClick={seeRelated}
                       >
                         <img alt={photoName(picture)} src={picture.url} />
-                        {isExamplePhoto(picture) && <small>AI 图 · 非现场</small>}
+                        {isExamplePhoto(picture) && <small>AI 示意图</small>}
                       </button>
                     )}
                     <div>
@@ -1311,7 +1300,7 @@ export default function App() {
             <b>STATION / 03</b>
             <h2>砂岩露头</h2>
             <p>灰黄色中粒砂岩，层理清晰。北侧可见薄层泥岩夹层。</p>
-            <small>教学示意，模型与调查地图无坐标对应。</small>
+
             <Action click={() => go(0)}>返回调查地图</Action>
           </section>
         </main>
@@ -1399,7 +1388,6 @@ export default function App() {
               </div>
               {!filtered.length && <p className="empty">此分类暂无照片</p>}
               <div className="between">
-                <small>{route?.id === sample ? '示例照片为 AI 图，非现场实拍' : '仅显示本地可用预览'}</small>
                 {filtered.length > 6 && (
                   <div className="row">
                     <button
@@ -1446,7 +1434,7 @@ export default function App() {
                       <Pencil size={17} />
                     </button>
                   </div>
-                  <p className="fileName">{isExamplePhoto(photo) ? 'AI 示意图，非实拍' : '用户上传'}</p>
+                  <p className="fileName">{isExamplePhoto(photo) ? 'AI 示意图' : '用户上传'}</p>
                   {photo.url ? (
                     <button
                       className="inspectImage"
@@ -1480,13 +1468,7 @@ export default function App() {
                       </button>
                     </div>
                   )}
-                  {!photo.gps && (
-                    <p className="warning">
-                      待补录拍摄位置
-                      <br />
-                      没有 GPS 的照片不会出现在地图上。
-                    </p>
-                  )}
+                  {!photo.gps && <p className="warning">缺少 GPS，补录后可在地图查看。</p>}
                   {route &&
                     (photoStation ? (
                       <button className="editLocation" onClick={() => startPick('locate')}>
@@ -1693,7 +1675,7 @@ export default function App() {
             <h3>本地资料库</h3>
             <small>检索范围 / {stats}</small>
             {docList}
-            <p>检索资料库与本次附件。点击引用可核对原文。</p>
+            <p>点击引用查看原文</p>
             <button className="glass" onClick={() => go(5)}>
               查看资料库
             </button>
@@ -1774,7 +1756,7 @@ export default function App() {
                   <img className="bot" src={match} />
                   <h3>想核对哪条记录？</h3>
                   <p>检索资料库或本次附件，查看原文和出处。</p>
-                  <small>示例问题 · 点击检索</small>
+                  <small>示例问题</small>
                   {[example, '如何记录野外照片？', '产状测量需要记录什么？'].map((q) => (
                     <button key={q} className="ref" disabled={busy} onClick={() => askNow(q)}>
                       {q}
@@ -1805,7 +1787,6 @@ export default function App() {
           <div className="between">
             <div>
               <p>已收录 {stats}</p>
-              {!live && <small>移出只影响本地资料库，原文件会保留。</small>}
             </div>
             <Action click={() => open('doc')}>添加资料</Action>
           </div>
@@ -1835,9 +1816,7 @@ export default function App() {
                       <p>{c}</p>
                     </article>
                   ))}
-                  {!document.chunks.length && (
-                    <p>本机服务仅返回资料索引。可在「查看全文」中选择本地原文件。</p>
-                  )}
+                  {!document.chunks.length && <p>选择原文件即可阅读全文。</p>}
                   <Action click={() => go(4)}>去提问</Action>
                 </>
               )}
@@ -1900,7 +1879,7 @@ export default function App() {
           <p>
             原文件名　{photo.name}　{photo.time.replace('T', ' ')}
           </p>
-          <small>{isExamplePhoto(photo) ? '示例照片 · AI 图，非现场实拍' : '用户上传'}</small>
+          <small>{isExamplePhoto(photo) ? 'AI 示意图' : '用户上传'}</small>
           <p>
             {photo.gps ? coord(photo.gps) : '缺少 GPS 信息'}　{photo.manual ? '手动补录' : photo.gps_status}
           </p>
@@ -1937,7 +1916,7 @@ export default function App() {
         <Dialog title="导出野簿" close={close}>
           {live && (
             <div className="draftControls">
-              <small>服务端草稿按全部资料生成，导出时单列为附录。</small>
+              <small>全部资料生成的草稿将附在文末。</small>
               <button disabled={busy} onClick={draft}>
                 {busy ? '更新中…' : '更新服务端草稿'}
               </button>
@@ -2032,10 +2011,7 @@ export default function App() {
             <h3>
               可拓展方向 <em>规划中</em>
             </h3>
-            <p>
-              从单人记录拓展到小组协同复核，再将站点和照片交给专业 GIS 软件继续分析。本版尚未提供协同审核或
-              GIS 联动。
-            </p>
+            <p>小组协同复核，站点与照片同步至 GIS 软件。</p>
           </div>
           <Action click={close}>返回工作台</Action>
         </Dialog>

@@ -149,7 +149,7 @@ export default function QuestionDock({ text, edit, files, changeFiles, submit, b
   return (
     <div className="composeDock">
       <div className="dockHelp">
-        <span>附件仅用于本次检索，不会入库</span>
+        <span>附件仅本次有效</span>
         <span>TXT / MD · 每份 ≤ 128 KiB</span>
       </div>
       <form

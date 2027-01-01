@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ArrowUpRight, BookOpen, Camera, ChevronDown, Map as MapIcon, Plus } from 'lucide-react'
 import type { RouteSummary } from '../types'
-import { coord, num, photoName, sample, type Entry, type Picture } from '../store'
+import { coord, num, photoName, type Entry, type Picture } from '../store'
 import { isExampleNote, isExamplePhoto } from '../records'
 import Atlas from './Atlas'
 
@@ -74,9 +74,7 @@ export default function RouteReview({
           <span>
             <small>{route.kml_name}</small>
             <small>
-              {route.id === sample
-                ? '示例坐标为近似值，请勿用于导航。'
-                : '已读取 ' + route.track_point_count + ' 个轨迹点'}
+              已读取 {route.track_point_count} 个轨迹点
             </small>
           </span>
           <button onClick={openMap}>
