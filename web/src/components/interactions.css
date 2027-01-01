@@ -1,0 +1,533 @@
+:root {
+  --ui-bg: #ebe9de;
+  --ui-surface: var(--paper);
+  --ui-surface-2: #e2ebd9;
+  --ui-border: color-mix(in srgb, var(--leaf) 24%, transparent);
+  --ui-text: var(--ink);
+  --ui-text-dim: var(--soft);
+  --ui-brand: var(--lime);
+  --ui-shadow: color-mix(in srgb, var(--ui-text) 19%, transparent);
+  --slide: 0.34s cubic-bezier(0.22, 0.8, 0.26, 1);
+}
+.gallery .card {
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  transition:
+    translate 0.25s ease,
+    box-shadow 0.25s ease,
+    background-color 0.25s ease,
+    color 0.25s ease;
+}
+.card.active {
+  background: var(--ui-text);
+  color: var(--ui-surface);
+  box-shadow: inset 0 0 0 2px var(--ui-brand);
+}
+.card :is(b, small) {
+  min-width: 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  .card:hover {
+    filter: none;
+  }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .grid .card:enabled:hover:not(:active) {
+    translate: 0 -3px;
+  }
+}
+
+/* Menus stay mounted for a reversible transition. Hidden content is inert. */
+.menuHost {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+}
+.menuHost.open {
+  z-index: 16;
+}
+.menuHost .trigger {
+  max-width: 100%;
+}
+.menuHost .chooser {
+  max-width: min(100%, 36vw);
+  margin: 0;
+}
+.menuHost .trigger span,
+.menuHost .dropPanel button span:not(.tick) {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.menuHost .trigger .menuArrow,
+.account .menuHost .trigger .menuArrow {
+  display: block;
+  width: 13px;
+  height: 13px;
+  opacity: 0.72;
+  color: currentColor;
+  transition:
+    transform 0.22s cubic-bezier(0.2, 0.8, 0.25, 1),
+    opacity 0.18s ease;
+}
+.menuHost.open .trigger .menuArrow {
+  transform: rotate(180deg);
+  opacity: 1;
+}
+.menuHost .dropPanel {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 10px);
+  width: max-content;
+  min-width: min(236px, 100vw - 20px);
+  max-width: min(340px, 100vw - 20px);
+  max-height: var(--available, 70dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px;
+  display: grid;
+  gap: 3px;
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--ui-text);
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: 16px;
+  box-shadow:
+    0 12px 32px var(--ui-shadow),
+    inset 0 1px var(--ui-surface);
+  z-index: 21;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transform-origin: top left;
+  transform: translateY(-6px) scale(0.98);
+  transition:
+    opacity 0.18s ease,
+    transform 0.22s cubic-bezier(0.2, 0.8, 0.25, 1),
+    visibility 0s linear 0.22s;
+}
+.menu-team .dropPanel {
+  left: auto;
+  right: 0;
+  transform-origin: top right;
+}
+.menuHost .dropPanel[data-above='true'] {
+  bottom: calc(100% + 10px);
+  top: auto;
+  transform-origin: bottom left;
+}
+.menuHost.open .dropPanel {
+  transform: none;
+  opacity: 1;
+  pointer-events: auto;
+  visibility: visible;
+  transition-delay: 0s;
+}
+.menuHost .dropPanel button {
+  min-width: 0;
+  width: 100%;
+  gap: 10px;
+  justify-content: flex-start;
+  text-align: left;
+  color: var(--ui-text);
+  border-radius: 9px;
+  min-height: 42px;
+  line-height: 1.4;
+  padding: 10px 12px;
+  font-size: 15px;
+}
+.menuHost .dropPanel button:where(:hover, :focus-visible) {
+  background: var(--ui-surface-2);
+  filter: none;
+  box-shadow: none;
+}
+.menuHost .dropPanel button:focus-visible {
+  outline: 2px solid var(--ui-text-dim);
+  outline-offset: -2px;
+}
+.menuHost .dropPanel button[role='menuitemradio'] {
+  justify-content: space-between;
+}
+.menuHost .dropPanel button[role='menuitemradio'][aria-checked='true'] {
+  background: var(--ui-surface-2);
+}
+.menuHost .dropPanel svg {
+  width: 17px;
+  height: 17px;
+  color: inherit;
+}
+.menuHost .dropPanel .tick {
+  width: 19px;
+  height: 19px;
+  border-radius: 6px;
+  border: 1px solid var(--ui-text-dim);
+  display: grid;
+  place-items: center;
+}
+.menuHost button[aria-checked='true'] .tick {
+  background: var(--ui-text);
+  color: var(--ui-brand);
+}
+.teamInfo {
+  padding: 10px 12px 14px;
+  border-bottom: 1px solid var(--ui-border);
+  margin-bottom: 4px;
+}
+.account .teamInfo small {
+  display: block;
+  font-size: 13px;
+  border: 0;
+  color: var(--ui-text-dim);
+  padding: 0;
+}
+.account .teamInfo small::before {
+  display: none;
+}
+.account .menuIcon {
+  display: none;
+}
+.workspace .mapTop .trigger.glass {
+  min-height: 50px;
+  padding: 5px 18px;
+}
+.workspace .mapTop:has(.menuHost.open) {
+  z-index: 8;
+}
+.workspace .mapTop .trigger.glass[aria-expanded='true'] {
+  color: var(--ui-brand);
+  box-shadow: inset 0 0 0 1.5px var(--ui-brand), 0 4px 14px var(--ui-shadow);
+}
+.workspace .mapTop .trigger.glass:focus-visible {
+  outline: 3px solid var(--ui-brand);
+  outline-offset: -3px;
+  box-shadow: none;
+}
+.rail .menu-route,
+.rail .chooser {
+  width: 100%;
+}
+@media (max-width: 850px) {
+  .account .menuHost .menuIcon {
+    display: block;
+    width: 22px;
+  }
+  .menu-team .trigger {
+    gap: 5px;
+  }
+  .mapTop .menu-route .chooser {
+    max-width: 100%;
+  }
+  .mapTop .menu-route {
+    max-width: min(53vw, 100%);
+  }
+  .workspace .mapTop .trigger.glass {
+    min-height: 42px;
+    padding: 0 13px;
+    font-size: 14px;
+    white-space: nowrap;
+    gap: 6px;
+  }
+  .menu-layers {
+    flex-shrink: 0;
+  }
+  .menu-layers .dropPanel {
+    transform-origin: top right;
+  }
+  .rail .menu-route,
+  .gallery .menu-route {
+    display: none;
+  }
+}
+@media (max-height: 420px) {
+  .menuHost .trigger,
+  .menuHost .dropPanel button {
+    font-size: 13px;
+    min-height: 32px;
+    padding: 6px 9px;
+  }
+  .menuHost .dropPanel {
+    padding: 5px;
+    gap: 1px;
+  }
+  .teamInfo {
+    padding: 6px;
+  }
+  .mapTop {
+    top: calc(var(--nav) + 6px);
+  }
+}
+
+/* Side by side on wide screens. The content keeps a fixed measure while the rail grows. */
+.previewLayout {
+  --rail-size: clamp(310px, 28vw, 414px);
+  display: flex;
+  align-items: flex-start;
+  gap: 0;
+  min-width: 0;
+}
+.previewLayout > section {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: clip;
+  overflow-clip-margin: 20px;
+}
+.previewLayout
+  :is(.between, .row, .card, .docs, .docs button, .docs span, .previewInner, dd, .fileName, h2, h3) {
+  min-width: 0;
+}
+.previewLayout .docs {
+  margin-top: 0;
+}
+.previewLayout .docs button {
+  border: 1px solid transparent;
+}
+.docs button .previewLabel {
+  white-space: nowrap;
+  font-size: 14px;
+}
+.previewLayout .docs button.active {
+  color: var(--ui-text);
+  background: var(--ui-surface-2);
+  border-color: var(--ui-border);
+  box-shadow: inset 4px 0 var(--ui-text);
+}
+.previewLayout .docs button.active small {
+  color: var(--ui-text-dim);
+}
+.previewLayout .docs button.active svg {
+  color: var(--leaf);
+}
+.previewLayout .docs button span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.library.narrow {
+  width: min(1080px, 91%);
+}
+.library .previewLayout {
+  --rail-size: clamp(344px, 32vw, 440px);
+}
+.previewLayout .previewRail {
+  position: sticky;
+  top: 22px;
+  flex: 0 0 auto;
+  width: 0;
+  overflow: hidden;
+  transition:
+    width var(--slide),
+    visibility 0s linear 0.34s;
+  visibility: hidden;
+  margin: 0;
+  padding: 0;
+}
+.previewLayout .previewRail.revealed {
+  visibility: visible;
+  width: var(--rail-size);
+  transition-delay: 0s;
+}
+.previewInner {
+  width: var(--rail-size);
+  padding: 0 0 0 24px;
+  color: var(--ui-text);
+}
+.previewTop,
+.previewContent {
+  background: var(--ui-surface);
+  border-left: 1px solid var(--ui-border);
+  padding: 0 20px;
+}
+.previewTop {
+  border-radius: 18px 18px 0 0;
+  padding-top: 10px;
+}
+.previewTop b {
+  font-size: 14px;
+  color: var(--ui-text-dim);
+}
+.previewTop button {
+  margin-right: -8px;
+}
+.previewContent {
+  border-radius: 0 0 18px 18px;
+  padding-top: 8px;
+  padding-bottom: 20px;
+}
+.previewContent .fileName {
+  color: var(--ui-text-dim);
+  font-size: 14px;
+  margin: 3px 0 12px;
+}
+.previewLayout .previewRail h2 {
+  font-size: 24px;
+  margin: 6px 0;
+}
+.previewLayout .previewRail h3 {
+  margin: 0 0 4px;
+}
+.previewLayout .previewRail .action {
+  width: 100%;
+  margin: 12px 0 0;
+  background: linear-gradient(
+    105deg,
+    var(--ui-text),
+    color-mix(in srgb, var(--ui-brand) 12%, var(--ui-text))
+  );
+  color: var(--ui-bg);
+}
+.previewLayout .previewRail .action:hover {
+  color: var(--ui-brand);
+}
+.previewContent article {
+  border-top: 1px solid var(--ui-border);
+  margin-top: 14px;
+  padding-top: 16px;
+}
+.previewContent article b {
+  font-size: 13px;
+  color: var(--ui-text-dim);
+}
+.previewContent article p {
+  margin: 5px 0 0;
+  line-height: 1.75;
+}
+.previewContent dl {
+  gap: 10px 14px;
+  font-size: 14px;
+  margin: 12px 0 0;
+  padding: 14px 0 8px;
+  border-top: 1px solid var(--ui-border);
+}
+.previewContent .warning {
+  font-size: 14px;
+  margin: 8px 0;
+  padding: 10px 12px;
+}
+.inspectImage {
+  display: block;
+  position: relative;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+}
+.inspectImage img {
+  display: block;
+  width: 100%;
+  height: clamp(120px, 20vh, 212px);
+  object-fit: cover;
+}
+.inspectImage svg {
+  position: absolute;
+  right: 9px;
+  bottom: 8px;
+  background: var(--ui-text);
+  color: var(--ui-brand);
+  padding: 3px;
+  border-radius: 50%;
+}
+@media (min-width: 900px) {
+  .previewLayout .previewRail {
+    overflow-y: auto;
+    max-height: calc(100dvh - 44px);
+    scrollbar-width: none;
+    overscroll-behavior: contain;
+  }
+  .previewTop {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+  }
+  .previewLayout .previewRail::-webkit-scrollbar {
+    display: none;
+  }
+  .galleryBody.previewLayout .grid {
+    gap: clamp(10px, 1.2vw, 18px);
+  }
+}
+@media (min-width: 900px) and (max-width: 1110px) {
+  .galleryBody.previewLayout .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 899px) {
+  body:has(.previewRail.revealed) {
+    overflow: hidden;
+  }
+  .previewLayout {
+    display: block;
+  }
+  .previewLayout .previewRail,
+  .previewLayout .previewRail.revealed {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    width: 100%;
+    height: 100dvh;
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+    background: var(--ui-surface);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    transform: translateX(100%);
+    transition:
+      transform var(--slide),
+      visibility 0s linear 0.34s;
+  }
+  .previewLayout .previewRail.revealed {
+    transform: none;
+    transition-delay: 0s;
+  }
+  .previewInner {
+    width: 100%;
+    max-width: 620px;
+    margin: auto;
+    padding: 0;
+  }
+  .previewTop,
+  .previewContent {
+    border: none;
+    border-radius: 0;
+  }
+  .previewTop {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    border-bottom: 1px solid var(--ui-border);
+    padding-bottom: 10px;
+  }
+  .previewTop button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .previewContent {
+    padding: 20px 22px 32px;
+  }
+  .inspectImage img {
+    object-fit: contain;
+    height: auto;
+    max-height: 42dvh;
+    background: var(--ui-bg);
+  }
+  .previewContent dl {
+    margin: 16px 0;
+    gap: 15px;
+  }
+  .previewLabel {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .previewContent {
+    animation: changeItem 0.18s ease-out;
+  }
+  @keyframes changeItem {
+    from {
+      opacity: 0.55;
+      translate: 0 4px;
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
+    }
+  }
+}
