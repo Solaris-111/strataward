@@ -60,7 +60,10 @@ async def upload_document(file: UploadFile = File(...)):
     with db.lock:
         with db.database(write=True) as conn:
             if conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0] >= 23:
-                raise HTTPException(409, "已达 20 份自定义资料上限，请重启服务清空")
+                raise HTTPException(
+                    409,
+                    "资料已达上限（3 份内置 + 20 份自定义），如需重置请备份后清理运行数据库 demo/data/strataward.db",
+                )
             storage.insert_document(conn, doc)
         storage.index_document(doc)
     return utils.result(document={"id": doc["id"], "title": title, "chunk_count": len(chunks)})

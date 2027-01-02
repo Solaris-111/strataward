@@ -7,7 +7,7 @@ import os
 from uuid import uuid4
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from .. import coords, db, preview, route_query, storage, utils
@@ -128,6 +128,47 @@ def get_route(route_id: str):
 @router.get("/samples/sample.kml", include_in_schema=False)
 def sample_kml():
     return Response(SAMPLE_KML, media_type="application/vnd.google-earth.kml+xml")
+
+
+@router.get("/api/routes/{route_id}/archive")
+def download_route_archive(route_id: str):
+    """下载导入时归档的原件（KML/KMZ），响应头带 SHA-256 供完整性核对。"""
+    with db.lock, db.database() as conn:
+        row = conn.execute(
+            "SELECT original_path, original_sha256 FROM routes WHERE id = ?", (route_id,)
+        ).fetchone()
+    if row is None:
+        raise HTTPException(404, "路线不存在")
+    if not row["original_path"]:
+        raise HTTPException(404, "该路线没有归档原件")
+    archive_root = (db.DB_PATH.parent / "routes").resolve()
+    target = (db.DB_PATH.parent / row["original_path"]).resolve()
+    # 归档路径来自数据库，仍做根目录约束，防止被改写的记录读取 data/routes 之外的文件。
+    if not target.is_relative_to(archive_root) or not target.is_file():
+        raise HTTPException(404, "路线归档原件不存在")
+    suffix = ".kmz" if target.suffix.lower() == ".kmz" else ".kml"
+    media_type = (
+        "application/vnd.google-earth.kmz"
+        if suffix == ".kmz"
+        else "application/vnd.google-earth.kml+xml"
+    )
+    headers = {"X-Content-SHA256": row["original_sha256"]} if row["original_sha256"] else {}
+    return FileResponse(target, media_type=media_type, filename=f"original{suffix}", headers=headers)
+
+
+@router.delete("/api/routes/{route_id}")
+def delete_route(route_id: str):
+    """删除路线及其轨迹/站点/查询缓存，并在提交后清理归档原件目录。"""
+    with db.lock, db.database(write=True) as conn:
+        row = conn.execute(
+            "SELECT original_path FROM routes WHERE id = ?", (route_id,)
+        ).fetchone()
+        if row is None:
+            raise HTTPException(404, "路线不存在")
+        storage.delete_route(conn, route_id)
+    if row["original_path"]:
+        _remove_archive(row["original_path"])
+    return utils.result(deleted_route_id=route_id)
 
 
 # ---- 站点与轨迹编辑（补录 / 改备注 / 调顺序） ------------------------------

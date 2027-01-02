@@ -216,6 +216,25 @@ def test_gx_track_without_whens_uses_placemark_timespan():
     assert tracks[0]["time_status"] == TIME_OK
 
 
+def test_gx_track_accepts_kml23_interleaved_when_and_coord():
+    # KML 2.3 允许 when / coord 交错出现；按各自出现顺序配对，不依赖“先全部 when 后全部 coord”。
+    geometry = (
+        "<gx:Track>"
+        "<when>2026-12-28T08:00:00Z</when><gx:coord>110.12 34.25</gx:coord>"
+        "<when>2026-12-28T08:00:10Z</when><gx:coord>110.13 34.26</gx:coord>"
+        "</gx:Track>"
+    )
+    tracks, _, invalid, invalid_time = parse(kml(placemark("T1", geometry)))
+    assert invalid == 0 and invalid_time == 0
+    track = tracks[0]
+    assert [p["time"] for p in track["points"]] == [
+        "2026-12-28T08:00:00+00:00", "2026-12-28T08:00:10+00:00",
+    ]
+    assert [(p["lon"], p["lat"]) for p in track["points"]] == [
+        (110.12, 34.25), (110.13, 34.26),
+    ]
+
+
 def test_invalid_coordinates_are_counted_and_dropped():
     coords_text = "110.12,34.25,100 200,34.26 bad 110.13,nan 110.14,34.27,inf"
     tracks, stations, invalid, _ = parse(kml(line(coords_text, name="L1")))

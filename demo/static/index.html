@@ -19,10 +19,11 @@
     .row > * { min-width: 0; max-width: 100%; }
     .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
     label { display: grid; gap: 4px; }
-    input:not([type=file]), textarea { width: 100%; padding: 8px; border: 1px solid #7c9b8d; border-radius: 6px; font: inherit; }
+    input:not([type=file]), select, textarea { width: 100%; padding: 8px; border: 1px solid #7c9b8d; border-radius: 6px; font: inherit; background: white; }
     textarea { resize: vertical; }
     button, a.button { background: #155c47; color: white; border: 0; border-radius: 6px; padding: 7px 12px; font: inherit; cursor: pointer; text-decoration: none; }
     button.secondary, a.secondary { background: #e5f1eb; color: #124634; }
+    button.danger { background: #fde8e8; color: #952323; }
     button:disabled { opacity: .55; cursor: wait; }
     .status { min-height: 1.55em; color: #365f52; overflow-wrap: anywhere; }
     .error { color: #952323; }
@@ -109,10 +110,16 @@
     <h2>2. 奥维路线导入</h2>
     <form id="routeForm" class="row">
       <input id="routeFile" type="file" accept=".kml,.kmz" aria-label="选择 KML 或 KMZ 文件" required>
+      <select id="routeCoordSys" aria-label="源坐标系声明">
+        <option value="wgs84">WGS84（默认）</option>
+        <option value="gcj02">GCJ-02（奥维境内常见）</option>
+        <option value="bd09">BD-09</option>
+      </select>
       <button type="submit">导入路线</button>
       <button type="button" id="sampleRoute" class="secondary">导入示例 KML</button>
       <a class="button secondary" href="/samples/sample.kml" download="sample.kml">下载示例 KML</a>
     </form>
+    <p class="hint">请按文件实际坐标系声明，入库统一转为 WGS84；页面不自动猜测坐标系。删除路线会同时清理轨迹、站点、查询缓存与归档原件。</p>
     <p id="routeStatus" class="status" role="status"></p>
     <ul id="routeList"></ul>
   </section>
@@ -198,9 +205,10 @@ async function api(path, options) {
   return body;
 }
 
-function upload(path, file, name = file.name) {
+function upload(path, file, name = file.name, fields = {}) {
   const form = new FormData();
   form.append("file", file, name);
+  for (const [key, value] of Object.entries(fields)) form.append(key, value);
   return api(path, { method: "POST", body: form });
 }
 
@@ -440,20 +448,54 @@ async function loadWorkspace() {
       (photo.gps ? `｜${position(photo.gps)}` : ""));
   });
   renderList("routeList", state.routes, "尚无路线。", (list, route) => {
-    const warning = route.invalid_coordinate_count
+    const invalidCoords = route.invalid_coordinate_count
       ? `｜跳过 ${route.invalid_coordinate_count} 个无效坐标` : "";
+    const invalidTimes = route.invalid_time_count
+      ? `｜${route.invalid_time_count} 个时间字段无法解析` : "";
     const li = item(list,
       `${route.name}：${route.tracks.length} 条轨迹 / ${route.track_point_count} 个轨迹点 / ` +
-      `${route.stations.length} 个站点${warning}`);
+      `${route.stations.length} 个站点｜坐标系 ${route.coord_sys}` +
+      `${invalidCoords}${invalidTimes}`);
+
+    const actions = document.createElement("div");
+    actions.className = "row";
+    const archive = document.createElement("a");
+    archive.className = "button secondary";
+    archive.href = `/api/routes/${encodeURIComponent(route.id)}/archive`;
+    archive.textContent = "下载归档原件";
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "danger";
+    remove.textContent = "删除路线";
+    remove.addEventListener("click", async () => {
+      if (!window.confirm(`确定删除路线「${route.name}」？其轨迹、站点、查询缓存与归档原件都会删除。`)) return;
+      remove.disabled = true;
+      status("routeStatus", "正在删除路线…");
+      try {
+        await api(`/api/routes/${encodeURIComponent(route.id)}`, { method: "DELETE" });
+        await Promise.all([loadWorkspace(), refreshMap()]);
+        status("routeStatus", `已删除路线：${route.name}`);
+      } catch (error) {
+        status("routeStatus", `删除失败：${error.message}`, true);
+        remove.disabled = false;
+      }
+    });
+    actions.append(archive, remove);
+    li.append(actions);
+
     if (route.tracks.length || route.stations.length) {
       const children = document.createElement("ul");
       li.append(children);
       for (const track of route.tracks) {
-        item(children, `轨迹：${track.name}（${track.point_count} 点）`);
+        const time = track.start_time || track.end_time
+          ? `｜${track.start_time || "起点时间待补"} ~ ${track.end_time || "终点时间待补"}`
+          : `｜${track.time_status}`;
+        item(children, `轨迹：${track.name}（${track.point_count} 点）${time}`);
       }
       for (const station of route.stations) {
         const alt = station.alt === null ? "" : `，KML 高程值 ${station.alt}`;
-        item(children, `站点：${station.name}｜${position(station)}${alt}`);
+        const time = station.time ? `｜时间 ${station.time}` : `｜${station.time_status}`;
+        item(children, `站点：${station.name}｜${position(station)}${alt}${time}`);
       }
     }
   });
@@ -528,10 +570,11 @@ bind("samplePhoto", "click", "photoStatus", async () => {
 });
 
 bind("routeForm", "submit", "routeStatus", async () => {
-  await upload("/api/routes", $("routeFile").files[0]);
+  const file = $("routeFile").files[0];
+  await upload("/api/routes", file, file.name, { coord_sys: $("routeCoordSys").value });
   $("routeFile").value = "";
   await Promise.all([loadWorkspace(), refreshMap({ fit: true })]);
-  return "路线导入成功。";
+  return `路线导入成功（源坐标系：${$("routeCoordSys").value}）。`;
 });
 
 bind("sampleRoute", "click", "routeStatus", async () => {

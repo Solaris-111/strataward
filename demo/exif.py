@@ -30,9 +30,13 @@ def exif_coordinate(values, ref, refs, maximum):
 def photo_metadata(data):
     with warnings.catch_warnings():
         warnings.simplefilter("error", Image.DecompressionBombWarning)
+        # verify() 会消耗并关闭底层文件：先校验完整性，再重新打开读取尺寸与 EXIF。
+        # 注意 PNG 的 getexif() 也会提前关闭 fp，导致随后 verify() 抛 RuntimeError。
         with Image.open(io.BytesIO(data)) as image:
             if image.format not in {"JPEG", "PNG", "WEBP", "TIFF"}:
                 raise HTTPException(400, "照片仅支持 JPEG、PNG、WebP、TIFF")
+            image.verify()
+        with Image.open(io.BytesIO(data)) as image:
             width, height = image.size
             gps = None
             try:
@@ -43,5 +47,4 @@ def photo_metadata(data):
                 }
             except (KeyError, ValueError, TypeError, ZeroDivisionError, OSError, OverflowError):
                 pass
-            image.verify()
             return width, height, gps

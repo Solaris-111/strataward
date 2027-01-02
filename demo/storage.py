@@ -172,7 +172,9 @@ def append_limited(key, value, limit):
             "hazards": "SELECT COUNT(*) FROM hazards",
         }[key]
         if conn.execute(count_sql).fetchone()[0] >= limit:
-            raise HTTPException(409, f"本次演示的 {key} 已达上限，请重启服务清空")
+            raise HTTPException(
+                409, f"本次演示的 {key} 已达上限，如需重置请备份后清理运行数据库 demo/data/strataward.db"
+            )
         if key == "photos":
             gps = value["gps"]
             conn.execute(
@@ -227,6 +229,14 @@ def update_station(conn, station_id, updates):
 
 def delete_station(conn, station_id):
     conn.execute("DELETE FROM stations WHERE id = ?", (station_id,))
+
+
+def delete_route(conn, route_id):
+    """删除路线及其轨迹、站点与公开查询缓存；调用方负责归档文件与事务。"""
+    conn.execute("DELETE FROM tracks WHERE route_id = ?", (route_id,))
+    conn.execute("DELETE FROM stations WHERE route_id = ?", (route_id,))
+    conn.execute("DELETE FROM route_queries WHERE route_id = ?", (route_id,))
+    conn.execute("DELETE FROM routes WHERE id = ?", (route_id,))
 
 
 def reorder_stations(conn, route_id, station_ids):

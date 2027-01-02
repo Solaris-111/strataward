@@ -307,3 +307,117 @@ def test_route_survives_storage_reinitialization(client):
     detail = client.get(f"/api/routes/{route['id']}").json()
     assert detail["tracks"][0]["point_count"] == 3
     assert (db.DB_PATH.parent / "routes" / route["id"] / "original.kml").exists()
+
+
+# ---- 归档下载 / 路线删除 --------------------------------------------------
+
+def test_download_archive_kml_returns_original_bytes_and_sha256(client):
+    content = client.get("/samples/sample.kml").content
+    route = upload_sample(client, "sample.kml")
+    response = client.get(f"/api/routes/{route['id']}/archive")
+    assert response.status_code == 200
+    assert response.content == content
+    assert response.headers["content-type"].startswith("application/vnd.google-earth.kml+xml")
+    assert "original.kml" in response.headers["content-disposition"]
+    assert response.headers["x-content-sha256"] == hashlib.sha256(content).hexdigest()
+
+
+def test_download_archive_kmz_returns_original_container(client):
+    payload = _zip({
+        "doc.kml": kml(point(110.12, 34.25, name="S1")).encode("utf-8"),
+        "files/icon.png": b"\x89PNG",
+    })
+    route = upload_route(client, payload, "field.kmz").json()["route"]
+    response = client.get(f"/api/routes/{route['id']}/archive")
+    assert response.status_code == 200
+    assert response.content == payload
+    assert response.headers["content-type"].startswith("application/vnd.google-earth.kmz")
+    assert "original.kmz" in response.headers["content-disposition"]
+    assert response.headers["x-content-sha256"] == hashlib.sha256(payload).hexdigest()
+
+
+def test_download_archive_missing_file_returns_404(client):
+    route = upload_sample(client)
+    (db.DB_PATH.parent / "routes" / route["id"] / "original.kml").unlink()
+    assert client.get(f"/api/routes/{route['id']}/archive").status_code == 404
+
+
+def test_download_archive_legacy_route_without_archive_returns_404(client):
+    route = upload_sample(client)
+    with db.database(write=True) as conn:
+        conn.execute(
+            "UPDATE routes SET original_path = NULL, original_sha256 = NULL WHERE id = ?",
+            (route["id"],),
+        )
+    response = client.get(f"/api/routes/{route['id']}/archive")
+    assert response.status_code == 404 and "没有归档原件" in response.json()["detail"]
+
+
+def test_download_archive_rejects_path_outside_routes_dir(client):
+    route = upload_sample(client)
+    outside = db.DB_PATH.parent / "secret.kml"
+    outside.write_bytes(b"<kml/>")
+    with db.database(write=True) as conn:
+        conn.execute(
+            "UPDATE routes SET original_path = 'secret.kml' WHERE id = ?", (route["id"],)
+        )
+    response = client.get(f"/api/routes/{route['id']}/archive")
+    assert response.status_code == 404
+    assert b"<kml/>" not in response.content
+
+
+def test_delete_route_cascades_db_archive_and_map(client, data_dir):
+    route = upload_sample(client)
+    route_id = route["id"]
+    with db.database(write=True) as conn:
+        conn.execute(
+            "INSERT INTO route_queries (id, route_id, query, sources_json, fetched_at) "
+            "VALUES ('q1', ?, '落石', '[]', '2026-12-31T00:00:00+00:00')",
+            (route_id,),
+        )
+    assert client.get(f"/api/routes/{route_id}/preview").status_code == 200
+
+    response = client.delete(f"/api/routes/{route_id}")
+    assert response.status_code == 200
+    assert response.json()["deleted_route_id"] == route_id
+    assert client.get(f"/api/routes/{route_id}").status_code == 404
+    assert client.get(f"/api/routes/{route_id}/preview").status_code == 404
+    assert client.get(f"/api/routes/{route_id}/archive").status_code == 404
+    assert client.get("/api/state").json()["routes"] == []
+    map_types = [f["properties"]["type"] for f in client.get("/api/map-data").json()["features"]]
+    assert "route" not in map_types and "station" not in map_types
+    assert not (data_dir / "routes" / route_id).exists()
+    with db.database() as conn:
+        for table, column in (
+            ("tracks", "route_id"), ("stations", "route_id"),
+            ("route_queries", "route_id"), ("routes", "id"),
+        ):
+            assert conn.execute(
+                f"SELECT COUNT(*) FROM {table} WHERE {column} = ?", (route_id,)
+            ).fetchone()[0] == 0
+
+
+def test_delete_route_does_not_touch_other_routes(client):
+    first = upload_sample(client, "first.kml")
+    second = upload_sample(client, "second.kml")
+    assert client.delete(f"/api/routes/{first['id']}").status_code == 200
+    remaining = client.get("/api/state").json()["routes"]
+    assert [r["id"] for r in remaining] == [second["id"]]
+    assert client.get(f"/api/routes/{second['id']}").status_code == 200
+    assert (db.DB_PATH.parent / "routes" / second["id"] / "original.kml").exists()
+
+
+def test_delete_route_frees_slot_at_route_limit(client):
+    for index in range(10):
+        assert upload_route(client, client.get("/samples/sample.kml").content,
+                            f"r{index}.kml").status_code == 200
+    assert upload_route(client, client.get("/samples/sample.kml").content,
+                        "overflow.kml").status_code == 409
+    route_id = client.get("/api/state").json()["routes"][0]["id"]
+    assert client.delete(f"/api/routes/{route_id}").status_code == 200
+    assert upload_route(client, client.get("/samples/sample.kml").content,
+                        "new.kml").status_code == 200
+
+
+def test_delete_unknown_route_returns_404(client):
+    assert client.delete("/api/routes/missing").status_code == 404
