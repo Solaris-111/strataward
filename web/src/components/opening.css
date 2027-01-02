@@ -1,0 +1,274 @@
+body:has(.opening) {
+  overflow: hidden;
+}
+.opening {
+  --lime: #dafe59;
+  --paper: #fffff6;
+  --ink: #122f28;
+  font-family: Arial, 'Microsoft YaHei', sans-serif;
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center;
+  overflow: hidden;
+  color: var(--paper);
+  background: #0c251f;
+  isolation: isolate;
+}
+.openingField,
+.openingGrid,
+.openingField canvas,
+.openingField:after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.openingField {
+  background:
+    radial-gradient(ellipse at 5% 16%, #325b43 0%, transparent 41%),
+    radial-gradient(ellipse at 88% 86%, #285340 0%, transparent 42%),
+    linear-gradient(122deg, #132f27, #0a211c 51%, #112f27);
+}
+.openingField canvas {
+  animation: contourArrival 2.24s cubic-bezier(0.2, 0.7, 0.34, 1) both;
+}
+.openingField:after {
+  content: '';
+  background:
+    radial-gradient(ellipse 38% 54% at center, #0a211c 6%, #0a211c8c 62%, transparent),
+    radial-gradient(ellipse 77% 83%, transparent 50%, #02151270 100%);
+}
+.openingGrid {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72'%3E%3Cpath stroke='%23d2e8c1' stroke-opacity='.3' d='M32 36h8M36 32v8'/%3E%3C/svg%3E");
+  background-position: center;
+}
+.openingCenter {
+  position: relative;
+  container-type: inline-size;
+  width: min(68dvh, 73vw, 780px);
+  aspect-ratio: 1;
+  font-family: Arial, 'Microsoft YaHei', sans-serif;
+  transform: translateY(-2%);
+}
+.openingCenter svg {
+  overflow: visible;
+}
+.openingCenter .dial,
+.openingRoute {
+  position: absolute;
+  inset: 0;
+  fill: none;
+  color: #bed8b9;
+  width: 100%;
+  height: 100%;
+}
+.openingCenter .dial {
+  animation: compassIn 0.8s ease-out both;
+}
+.openingCenter .ticks {
+  animation: compassTurn 1.55s cubic-bezier(0.16, 0.74, 0.23, 1) both;
+}
+.openingCenter .dialArc {
+  stroke-dasharray: 1;
+  animation: drawLine 1.35s ease-out 0.12s both;
+}
+.openingRoute {
+  width: 200%;
+  left: -50%;
+  color: #d7ebc9;
+  font:
+    600 14px Consolas,
+    monospace;
+}
+.openingRoute .sweep {
+  stroke-dasharray: 1;
+  animation: drawLine linear both;
+}
+
+.openingRoute .surveyPoint {
+  animation: stationIn 0.26s cubic-bezier(0.18, 0.86, 0.33, 1.4) both;
+}
+.openingRoute .surveyEcho {
+  opacity: 0;
+  animation: stationEcho 0.55s ease-out forwards;
+}
+.openingBrand {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  transform: translateY(-8%);
+}
+.openingBrand svg {
+  width: 15.6%;
+  height: auto;
+  margin-bottom: 3.5%;
+  color: var(--lime);
+}
+.openingBrand path {
+  animation: liftStrata 0.55s cubic-bezier(0.16, 0.84, 0.2, 1) both;
+}
+.openingBrand strong {
+  font-family: 'Arial Black', Arial, sans-serif;
+  font-size: 9.4cqw;
+  letter-spacing: 0.028em;
+  font-weight: 1000;
+  line-height: 1.1;
+  animation: surveyType 0.32s ease-out both;
+}
+.openingBrand span {
+  padding-left: 0.52em;
+  letter-spacing: 0.52em;
+  margin-top: 2.5%;
+  color: #cbdcc8;
+  font-size: clamp(13px, 3cqw, 22px);
+  font-weight: 500;
+  animation: surveyType 0.32s ease-out 0.06s both;
+}
+.openingFoot {
+  position: absolute;
+  left: clamp(20px, 4vw, 72px);
+  right: clamp(20px, 4vw, 72px);
+  bottom: max(env(safe-area-inset-bottom), clamp(18px, 4vh, 54px));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+}
+.openingFoot [role='status'] {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  letter-spacing: 0.11em;
+  color: #d2e2ce;
+}
+.openingFoot i {
+  animation: loadingPulse 0.8s ease-in-out infinite alternate;
+  width: 26px;
+  height: 10px;
+  background: repeating-linear-gradient(118deg, var(--lime) 0 2px, transparent 2px 5px);
+}
+@keyframes loadingPulse {
+  from {
+    opacity: 0.4;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes contourArrival {
+  from {
+    opacity: 0.42;
+    transform: scale(1.13);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes compassIn {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes compassTurn {
+  from {
+    transform: rotate(-28deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+@keyframes drawLine {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes stationIn {
+  from {
+    opacity: 0;
+    transform: scale(0.28);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes stationEcho {
+  0% {
+    opacity: 0.85;
+    transform: scale(0.85);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.9);
+  }
+}
+@keyframes liftStrata {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes surveyType {
+  from {
+    opacity: 0.75;
+    clip-path: inset(-8%);
+    transform: translateY(9px);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(-8%);
+    transform: none;
+  }
+}
+@media (max-aspect-ratio: 1/1) {
+  .openingCenter {
+    width: min(104vw, 71dvh);
+  }
+  .openingField:after {
+    background: radial-gradient(ellipse 69% 31%, #0a211c 5%, #0a211ca3 64%, transparent);
+  }
+  .openingFoot [role='status'] {
+    letter-spacing: 0.03em;
+    gap: 8px;
+    font-size: 11px;
+  }
+  .openingFoot i {
+    width: 16px;
+  }
+}
+@media (max-height: 480px) {
+  .openingCenter {
+    width: min(85dvh, 70vw);
+  }
+  .openingFoot {
+    bottom: 8px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .opening,
+  .opening * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

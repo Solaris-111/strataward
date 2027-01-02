@@ -31,6 +31,7 @@ def get_state():
             photos=storage.read_photos(conn),
             routes=[route_summary(route) for route in storage.read_routes(conn, include_points=False)],
             notebook=notebook["value"] if notebook is not None else None,
+            notebook_records=storage.read_notebooks(conn),
         )
 
 
