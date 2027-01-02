@@ -124,7 +124,7 @@ export async function uploadPhoto(file: File) {
 | --- | --- | --- |
 | 400 | 校验失败（格式/编码/坐标/空文件） | 直接展示 `detail` |
 | 404 | 资源不存在（路线 id） | 「路线不存在」 |
-| 409 | 达到上限（照片 100 / 路线 10 / 资料 23 / 危险 200） | 展示 `detail`，提示「重启服务可清空」 |
+| 409 | 达到上限（照片 100 / 路线 10 / 资料 23 / 危险 200） | 展示 `detail`；SQLite 持久化、重启不会清空，文案提示「备份后清理运行数据库 demo/data/strataward.db」。路线可调用 `DELETE /api/routes/{id}` 释放槽位 |
 | 413 | 文件过大 / 片段过多 | 展示 `detail` |
 
 **所有失败提示直接显示后端 `detail` 原文，不要吞掉**——评委要看「失败提示是否友好」这条验收。
@@ -135,7 +135,8 @@ export async function uploadPhoto(file: File) {
 | --- | --- | --- |
 | 地图总览 | `GET /api/map-data` | 轨迹/站点/照片/危险标记四类图层正确渲染，弹窗显示「示例数据非真实实测」 |
 | 照片上传 | `POST /api/photos` | 有 GPS 上图、无 GPS 提示「待补录」 |
-| 路线导入 | `POST /api/routes` | KML/KMZ 导入后地图显示轨迹与站点 |
+| 路线导入 | `POST /api/routes`（multipart 带 `coord_sys`） | KML/KMZ 导入后地图显示轨迹与站点；坐标系按用户声明转换，不猜 |
+| 路线维护 | `GET /api/routes/{id}/archive`、`DELETE /api/routes/{id}` | 可下载归档原件（核对 `X-Content-SHA256`）、删除路线并即时刷新地图/列表 |
 | 野簿 | `POST /api/notebook` | 生成野簿、刷新/重启后仍可查 |
 | 问答 | `POST /api/ask` | 回答带引用，引用可定位原文 |
 | 危险标记 | `POST /api/hazards` + `GET /api/hazards` | 增查闭环 |

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import math
+import warnings
 from numbers import Real
 
 from fastapi import HTTPException
@@ -46,19 +47,24 @@ def _read_gps(image):
 
 
 def photo_metadata(data):
-    with Image.open(io.BytesIO(data)) as image:
-        if image.format not in {"JPEG", "PNG", "WEBP", "TIFF"}:
-            raise HTTPException(400, "照片仅支持 JPEG、PNG、WebP、TIFF")
-        width, height = image.size
-        if width * height > MAX_PHOTO_PIXELS:
-            raise ValueError("Too many pixels")
-        if image.format == "PNG":
-            # verify 必须紧接 open，且会停在 IEND 的固定 CRC 之前。
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", Image.DecompressionBombWarning)
+        # 先检查格式、尺寸与完整性，再重新打开读取 EXIF 和解码像素。
+        with Image.open(io.BytesIO(data)) as image:
+            if image.format not in {"JPEG", "PNG", "WEBP", "TIFF"}:
+                raise HTTPException(400, "照片仅支持 JPEG、PNG、WebP、TIFF")
+            width, height = image.size
+            if width * height > MAX_PHOTO_PIXELS:
+                raise ValueError("Too many pixels")
+            image.verify()
+        if data.startswith(b"\x89PNG\r\n\x1a\n"):
+            # Pillow verify 校验 PNG 数据块；再确认 IEND 之后没有被截断的 CRC。
             stream = io.BytesIO(data)
             with Image.open(stream) as check:
                 check.verify()
                 if stream.read(4) != b"\xae\x42\x60\x82":
                     raise ValueError("Invalid PNG end chunk")
-        gps = _read_gps(image)
-        image.load()  # 单靠 verify 无法发现 JPEG、TIFF 等像素数据被截断。
-        return width, height, gps
+        with Image.open(io.BytesIO(data)) as image:
+            gps = _read_gps(image)
+            image.load()  # verify 不一定解码所有像素；拒绝 JPEG/TIFF 等截断像素数据。
+            return width, height, gps

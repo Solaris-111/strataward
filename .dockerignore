@@ -1,0 +1,32 @@
+# 构建上下文瘦身与隔离：绝不把本地运行数据（SQLite/上传原件）打进镜像
+.git
+.gitignore
+.vscode
+.idea
+.DS_Store
+Thumbs.db
+
+# 运行时数据（由 VOLUME / 主机挂载持久化，镜像内不包含）
+demo/data/
+/web/data/
+
+# Python 缓存、测试与覆盖率产物
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.venv/
+
+# 非镜像内容：前端依赖与构建产物、测试、文档、示例数据等
+web/node_modules/
+web/dist/
+tests/
+docs/
+data/
+scripts/
+deploy/
+pytest.ini
+README.md
+LICENSE

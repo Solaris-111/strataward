@@ -21,19 +21,26 @@ SCHEMA = (
     """
     CREATE TABLE IF NOT EXISTS routes (
         id TEXT PRIMARY KEY, name TEXT, kml_name TEXT,
-        track_point_count INTEGER, invalid_coordinate_count INTEGER
+        track_point_count INTEGER, invalid_coordinate_count INTEGER,
+        coord_sys TEXT NOT NULL DEFAULT 'wgs84',
+        original_path TEXT, original_sha256 TEXT, uploaded_at TEXT,
+        invalid_time_count INTEGER NOT NULL DEFAULT 0
     )
     """,
     """
     CREATE TABLE IF NOT EXISTS tracks (
         id TEXT PRIMARY KEY, route_id TEXT, name TEXT, note TEXT,
-        point_count INTEGER, points_json TEXT
+        point_count INTEGER, points_json TEXT,
+        start_time TEXT, end_time TEXT,
+        time_status TEXT NOT NULL DEFAULT '无时间字段，待补录'
     )
     """,
     """
     CREATE TABLE IF NOT EXISTS stations (
         id TEXT PRIMARY KEY, route_id TEXT, name TEXT, note TEXT,
-        lat REAL, lon REAL, alt REAL
+        lat REAL, lon REAL, alt REAL,
+        time TEXT, time_status TEXT NOT NULL DEFAULT '无时间字段，待补录',
+        sort_order INTEGER
     )
     """,
     """
@@ -76,6 +83,12 @@ SCHEMA = (
     "CREATE INDEX IF NOT EXISTS stations_route_id ON stations (route_id)",
     "CREATE INDEX IF NOT EXISTS chunks_doc_number ON chunks (doc_id, number)",
     "CREATE INDEX IF NOT EXISTS notebook_photos_photo_id ON notebook_photos (photo_id)",
+    """
+    CREATE TABLE IF NOT EXISTS route_queries (
+        id TEXT PRIMARY KEY, route_id TEXT, query TEXT,
+        sources_json TEXT, fetched_at TEXT
+    )
+    """,
 )
 
 SEED_DOCUMENTS = (

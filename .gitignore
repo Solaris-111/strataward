@@ -3,6 +3,12 @@ __pycache__/
 *.py[cod]
 .venv/
 
+# 测试与覆盖率产物
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+
 # 本地环境配置（保留示例配置）
 .env
 .env.*

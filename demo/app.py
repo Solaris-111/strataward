@@ -37,7 +37,7 @@ def get_state():
 
 @app.get("/api/map-data", response_class=JSONResponse)
 def get_map_data():
-    # 上传完成后记录不再修改，取快照后在锁外组装大轨迹。
+    # 在锁内取一致快照，锁外再组装大轨迹；站点/轨迹编辑后下次刷新即反映新状态。
     with db.lock, db.database() as conn:
         routes = storage.read_routes(conn)
         photos = storage.read_photos(conn)
@@ -55,12 +55,15 @@ def get_map_data():
                 [lnglat(point) for point in points],
                 "route", track["name"], track["note"],
                 source=route["name"], point_count=len(points),
+                track_id=track["id"],
+                start_time=track["start_time"], end_time=track["end_time"],
             ))
         for i, station in enumerate(route["stations"]):
             features.append(map_feature(
                 f"station-{route['id']}-{i}", "Point", lnglat(station),
                 "station", station["name"], station["note"],
                 source=route["name"], altitude=station["alt"],
+                station_id=station["id"], time=station["time"],
             ))
 
     for photo in photos:
